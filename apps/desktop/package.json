@@ -1,0 +1,35 @@
+{
+  "name": "@content-growth/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron desktop shell for the AI short-video content growth platform.",
+  "author": "Content Growth Team",
+  "type": "module",
+  "main": "main/main.js",
+  "scripts": {
+    "dev": "electron main/main.js",
+    "build": "tsc -p tsconfig.json",
+    "package:win:dir": "electron-builder --win --dir",
+    "package:win": "electron-builder --win",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2"
+  },
+  "build": {
+    "appId": "com.contentgrowth.desktop",
+    "productName": "AI 短视频内容增长平台",
+    "files": [
+      "main/**/*",
+      "preload/**/*",
+      "renderer/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false
+    }
+  }
+}

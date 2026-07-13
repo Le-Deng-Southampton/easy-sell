@@ -1,0 +1,642 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?  @map("password_hash")
+  name         String
+  status       String   @default("active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String   @map("owner_id")
+  planId    String?  @map("plan_id")
+  status    String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  userId    String   @map("user_id")
+  roleId    String?  @map("role_id")
+  status    String   @default("active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("organization_members")
+}
+
+model Role {
+  id              String   @id @default(cuid())
+  orgId           String?  @map("org_id")
+  name            String
+  permissionsJson Json     @default("{}") @map("permissions_json")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("permissions")
+}
+
+model Product {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  name      String
+  category  String
+  price     String?
+  brandTone String?  @map("brand_tone")
+  status    String   @default("draft")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("products")
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String   @map("product_id")
+  fileUrl   String   @map("file_url")
+  fileName  String?  @map("file_name")
+  mimeType  String?  @map("mime_type")
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("product_images")
+}
+
+model ProductSellingPoint {
+  id          String   @id @default(cuid())
+  productId   String   @map("product_id")
+  title       String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("product_selling_points")
+}
+
+model ProductAudience {
+  id             String   @id @default(cuid())
+  productId      String   @map("product_id")
+  name           String
+  painPointsJson Json     @default("[]") @map("pain_points_json")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("product_audiences")
+}
+
+model ProductScenario {
+  id          String   @id @default(cuid())
+  productId   String   @map("product_id")
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("product_scenarios")
+}
+
+model CompetitorReference {
+  id        String   @id @default(cuid())
+  productId String   @map("product_id")
+  platform  String?
+  sourceUrl String?  @map("source_url")
+  notes     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("competitor_references")
+}
+
+model CompetitorContent {
+  id          String   @id @default(cuid())
+  referenceId String   @map("reference_id")
+  title       String?
+  speech      String?
+  subtitles   String?
+  coverCopy   String?  @map("cover_copy")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("competitor_contents")
+}
+
+model CompetitorMetric {
+  id          String   @id @default(cuid())
+  referenceId String   @map("reference_id")
+  likes       Int?
+  comments    Int?
+  shares      Int?
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("competitor_metrics")
+}
+
+model CompetitorStructureTag {
+  id          String   @id @default(cuid())
+  referenceId String   @map("reference_id")
+  type        String
+  value       String
+  confidence  Float?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("competitor_structure_tags")
+}
+
+model AnalysisRun {
+  id              String   @id @default(cuid())
+  productId       String   @map("product_id")
+  type            String
+  inputJson       Json     @default("{}") @map("input_json")
+  outputJson      Json     @default("{}") @map("output_json")
+  generationRunId String?  @map("generation_run_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("analysis_runs")
+}
+
+model ProductAnalysisResult {
+  id                String   @id @default(cuid())
+  productId         String   @map("product_id")
+  advantages        Json     @default("[]")
+  weaknesses        Json     @default("[]")
+  opportunitiesJson Json     @default("[]") @map("opportunities_json")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@map("product_analysis_results")
+}
+
+model PositioningMatrix {
+  id         String   @id @default(cuid())
+  productId  String   @map("product_id")
+  matrixJson Json     @default("{}") @map("matrix_json")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("positioning_matrices")
+}
+
+model ContentAngle {
+  id        String   @id @default(cuid())
+  productId String   @map("product_id")
+  title     String
+  reason    String?
+  riskNote  String?  @map("risk_note")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("content_angles")
+}
+
+model VideoScript {
+  id         String   @id @default(cuid())
+  productId  String   @map("product_id")
+  angleId    String?  @map("angle_id")
+  duration   Int
+  title      String
+  scriptText String   @map("script_text")
+  status     String   @default("draft")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("video_scripts")
+}
+
+model ScriptVersion {
+  id          String   @id @default(cuid())
+  scriptId    String   @map("script_id")
+  versionNo   Int      @map("version_no")
+  contentJson Json     @default("{}") @map("content_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("script_versions")
+}
+
+model ShotPlan {
+  id        String   @id @default(cuid())
+  scriptId  String   @map("script_id")
+  shotsJson Json     @default("[]") @map("shots_json")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("shot_plans")
+}
+
+model SubtitleBlock {
+  id        String   @id @default(cuid())
+  scriptId  String   @map("script_id")
+  startTime Float?   @map("start_time")
+  endTime   Float?   @map("end_time")
+  text      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("subtitle_blocks")
+}
+
+model CoverCopy {
+  id        String   @id @default(cuid())
+  scriptId  String   @map("script_id")
+  text      String
+  style     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("cover_copies")
+}
+
+model ShootingChecklist {
+  id        String   @id @default(cuid())
+  scriptId  String   @map("script_id")
+  itemsJson Json     @default("[]") @map("items_json")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("shooting_checklists")
+}
+
+model AssetPackage {
+  id        String   @id @default(cuid())
+  productId String   @map("product_id")
+  scriptId  String?  @map("script_id")
+  name      String
+  status    String   @default("ready")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("asset_packages")
+}
+
+model AssetPackageItem {
+  id          String   @id @default(cuid())
+  packageId   String   @map("package_id")
+  type        String
+  contentJson Json     @default("{}") @map("content_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("asset_package_items")
+}
+
+model ExportJob {
+  id        String   @id @default(cuid())
+  packageId String   @map("package_id")
+  status    String   @default("queued")
+  fileUrl   String?  @map("file_url")
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("export_jobs")
+}
+
+model CategoryTemplate {
+  id          String   @id @default(cuid())
+  category    String
+  type        String
+  contentJson Json     @default("{}") @map("content_json")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("category_templates")
+}
+
+model SellingPointLibrary {
+  id           String   @id @default(cuid())
+  category     String
+  label        String
+  examplesJson Json     @default("[]") @map("examples_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("selling_point_library")
+}
+
+model AudienceLibrary {
+  id             String   @id @default(cuid())
+  category       String
+  name           String
+  painPointsJson Json     @default("[]") @map("pain_points_json")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("audience_library")
+}
+
+model ScenarioLibrary {
+  id           String   @id @default(cuid())
+  category     String
+  name         String
+  examplesJson Json     @default("[]") @map("examples_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("scenario_library")
+}
+
+model BrandVoiceTemplate {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  name      String
+  rulesJson Json     @default("{}") @map("rules_json")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("brand_voice_templates")
+}
+
+model GenerationRun {
+  id              String   @id @default(cuid())
+  userId          String?  @map("user_id")
+  promptVersionId String?  @map("prompt_version_id")
+  model           String
+  inputJson       Json     @default("{}") @map("input_json")
+  outputJson      Json     @default("{}") @map("output_json")
+  status          String   @default("succeeded")
+  errorMessage    String?  @map("error_message")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("generation_runs")
+}
+
+model PromptTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("prompt_templates")
+}
+
+model PromptVersion {
+  id         String   @id @default(cuid())
+  templateId String   @map("template_id")
+  version    String
+  content    String
+  filePath   String?  @map("file_path")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("prompt_versions")
+}
+
+model ModelUsageLog {
+  id              String   @id @default(cuid())
+  generationRunId String   @map("generation_run_id")
+  inputTokens     Int      @default(0) @map("input_tokens")
+  outputTokens    Int      @default(0) @map("output_tokens")
+  costCents       Int      @default(0) @map("cost_cents")
+  model           String
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("model_usage_logs")
+}
+
+model JobRun {
+  id         String    @id @default(cuid())
+  type       String
+  status     String    @default("queued")
+  payloadJson Json     @default("{}") @map("payload_json")
+  resultJson  Json?    @map("result_json")
+  error      String?
+  startedAt  DateTime? @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@map("job_runs")
+}
+
+model ComplianceFinding {
+  id         String   @id @default(cuid())
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  riskType   String   @map("risk_type")
+  severity   String
+  suggestion String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("compliance_findings")
+}
+
+model SimilarityCheck {
+  id         String   @id @default(cuid())
+  sourceId   String   @map("source_id")
+  targetId   String   @map("target_id")
+  score      Float
+  resultJson Json     @default("{}") @map("result_json")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("similarity_checks")
+}
+
+model SourceTrace {
+  id         String   @id @default(cuid())
+  sourceType String   @map("source_type")
+  sourceId   String   @map("source_id")
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  relation   String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("source_traces")
+}
+
+model RewriteRecord {
+  id         String   @id @default(cuid())
+  scriptId   String   @map("script_id")
+  sourceText String   @map("source_text")
+  newText    String   @map("new_text")
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("rewrite_records")
+}
+
+model Plan {
+  id           String   @id @default(cuid())
+  name         String
+  priceCents   Int      @default(0) @map("price_cents")
+  quotaJson    Json     @default("{}") @map("quota_json")
+  featuresJson Json     @default("{}") @map("features_json")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("plans")
+}
+
+model Subscription {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  planId    String   @map("plan_id")
+  status    String   @default("active")
+  period    String   @default("monthly")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("subscriptions")
+}
+
+model UsageLedger {
+  id         String   @id @default(cuid())
+  orgId      String   @map("org_id")
+  userId     String?  @map("user_id")
+  actionType String   @map("action_type")
+  quantity   Int      @default(1)
+  refId      String?  @map("ref_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("usage_ledger")
+}
+
+model PaymentOrder {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  amount    Int
+  status    String   @default("pending")
+  provider  String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("payment_orders")
+}
+
+model Invoice {
+  id        String   @id @default(cuid())
+  orderId   String   @map("order_id")
+  title     String
+  status    String   @default("pending")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("invoices")
+}
+
+model FeatureFlag {
+  id         String   @id @default(cuid())
+  key        String   @unique
+  enabled    Boolean  @default(false)
+  scope      String   @default("global")
+  configJson Json     @default("{}") @map("config_json")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("feature_flags")
+}
+
+model AdminLog {
+  id         String   @id @default(cuid())
+  adminId    String   @map("admin_id")
+  action     String
+  targetType String?  @map("target_type")
+  targetId   String?  @map("target_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("admin_logs")
+}
+
+model SystemSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  valueJson Json     @default("{}") @map("value_json")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+model DesktopClientVersion {
+  id           String   @id @default(cuid())
+  version      String
+  platform     String
+  downloadUrl  String?  @map("download_url")
+  releaseNotes String?  @map("release_notes")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("desktop_client_versions")
+}
+
+model PrivateDeploymentConfig {
+  id            String   @id @default(cuid())
+  orgId         String   @map("org_id")
+  domain        String?
+  storageConfig Json     @default("{}") @map("storage_config")
+  status        String   @default("planned")
+  notes         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("private_deployment_configs")
+}
+
+model VideoGenerationJob {
+  id        String   @id @default(cuid())
+  scriptId  String   @map("script_id")
+  provider  String
+  status    String   @default("queued")
+  outputUrl String?  @map("output_url")
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("video_generation_jobs")
+}
+
+model DigitalHumanJob {
+  id        String   @id @default(cuid())
+  scriptId  String   @map("script_id")
+  provider  String
+  avatarId  String?  @map("avatar_id")
+  status    String   @default("queued")
+  outputUrl String?  @map("output_url")
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("digital_human_jobs")
+}
+
+model AutoEditingJob {
+  id        String   @id @default(cuid())
+  packageId String   @map("package_id")
+  provider  String
+  status    String   @default("queued")
+  outputUrl String?  @map("output_url")
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("auto_editing_jobs")
+}
+
+model PlatformRewriteJob {
+  id             String   @id @default(cuid())
+  scriptId        String   @map("script_id")
+  targetPlatform  String   @map("target_platform")
+  status          String   @default("queued")
+  resultJson      Json?    @map("result_json")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@map("platform_rewrite_jobs")
+}
+
+model PrivateKnowledgeBase {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  name      String
+  indexRef  String?  @map("index_ref")
+  status    String   @default("inactive")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("private_knowledge_bases")
+}
+
+model DataReviewReport {
+  id                  String   @id @default(cuid())
+  productId           String   @map("product_id")
+  metricsJson         Json     @default("{}") @map("metrics_json")
+  recommendationsJson Json     @default("[]") @map("recommendations_json")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@map("data_review_reports")
+}

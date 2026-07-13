@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "baseUrl": ".",
+    "paths": {
+      "@content-growth/types": ["packages/types/src/index.ts"],
+      "@content-growth/ui": ["packages/ui/src/index.tsx"],
+      "@content-growth/database": ["packages/database/src/index.ts"],
+      "@content-growth/ai": ["packages/ai/src/index.ts"],
+      "@content-growth/video": ["packages/video/src/index.ts"],
+      "@content-growth/storage": ["packages/storage/src/index.ts"],
+      "@content-growth/prompts": ["packages/prompts/src/index.ts"],
+      "@content-growth/compliance": ["packages/compliance/src/index.ts"],
+      "@content-growth/utils": ["packages/utils/src/index.ts"]
+    }
+  }
+}

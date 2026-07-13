@@ -1,0 +1,20 @@
+import type { NextConfig } from "next";
+import path from "node:path";
+
+const nextConfig: NextConfig = {
+  transpilePackages: [
+    "@content-growth/types",
+    "@content-growth/ui",
+    "@content-growth/utils",
+    "@content-growth/ai",
+    "@content-growth/video",
+    "@content-growth/storage",
+    "@content-growth/prompts",
+    "@content-growth/compliance",
+    "@content-growth/database"
+  ],
+  output: "standalone",
+  outputFileTracingRoot: path.join(process.cwd(), "../..")
+};
+
+export default nextConfig;
