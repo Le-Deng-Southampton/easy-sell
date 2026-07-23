@@ -50,6 +50,7 @@ test("buildBatchGenerationRunRecord preserves failed job details for history", (
     status: "failed",
     generationRunId: null,
     model: "mock-ai",
+    feedbackSignalsUsed: 3,
     items: [
       {
         angle: "Angle",
@@ -69,6 +70,7 @@ test("buildBatchGenerationRunRecord preserves failed job details for history", (
   assert.equal(record.status, "failed");
   assert.equal(record.itemCount, 1);
   assert.equal(record.error, "provider failed");
+  assert.equal(record.feedbackSignalsUsed, 3);
   assert.equal(record.items[0]?.assetTaskStatus, "failed");
   assert.equal(record.createdAt, "2026-07-10T10:00:00.000Z");
 });

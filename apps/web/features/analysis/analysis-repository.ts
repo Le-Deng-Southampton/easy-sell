@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { AnalysisRun, ContentAngle as DbContentAngle, Prisma, ProductAnalysisResult } from "@prisma/client";
 import { createAiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
@@ -9,6 +10,7 @@ import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
 import { listCompetitorReferences } from "@/features/competitors/competitor-repository";
 import { getProduct, listProducts } from "@/features/products/product-repository";
+import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 
 export type AnalysisDataSource = "database" | "memory";
 
@@ -91,6 +93,7 @@ export async function generateProductAnalysis(productId: string): Promise<Analys
     type: "product_analysis",
     promptName: productPrompt.name,
     promptVersion: productPrompt.version,
+    systemPrompt: productPrompt.systemContent,
     input
   });
   const normalizedAnalysis = normalizeAnalysisOutput(analysisGeneration.output);
@@ -99,6 +102,7 @@ export async function generateProductAnalysis(productId: string): Promise<Analys
     type: "content_angle_generation",
     promptName: anglePrompt.name,
     promptVersion: anglePrompt.version,
+    systemPrompt: anglePrompt.systemContent,
     input: {
       productName: product.name,
       product_analysis: normalizedAnalysis,
@@ -237,6 +241,11 @@ async function persistDatabaseAnalysis(input: {
     return generationRun.id;
   });
 
+  await persistGenerationSourceTraces(result, input.input, [
+    { sourceType: "product", sourceId: input.product.id, relation: "uses_product" },
+    ...(input.promptVersionId ? [{ sourceType: "prompt_version", sourceId: input.promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
+
   const analysis = await getDatabaseAnalysis(input.product);
   if (!analysis) {
     throw new AnalysisNotFoundError("分析结果写入后读取失败");
@@ -285,6 +294,7 @@ async function hydrateDatabaseAnalyses(runs: AnalysisRun[]): Promise<ProductAnal
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -294,6 +304,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof AnalysisInputError || error instanceof AnalysisNotFoundError || error instanceof AnalysisPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForAnalysis.analysisDbWarningLogged) {
       console.warn("[analysis] Falling back to memory store because database access failed.", error);
       globalForAnalysis.analysisDbWarningLogged = true;

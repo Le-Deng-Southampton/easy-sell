@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { AdminLog, FeatureFlag, Organization, Prisma, SystemSetting, User } from "@prisma/client";
 import { prisma } from "@content-growth/database";
 import type {
@@ -327,6 +328,7 @@ function writeMemoryAdminLog(adminId: string, adminEmail: string, action: string
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
   try {
@@ -335,6 +337,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof AdminInputError || error instanceof AdminPermissionError || error instanceof AdminNotFoundError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForAdminManagement.adminManagementDbWarningLogged) {
       console.warn("[admin-management] Falling back to memory store because database access failed.", error);
       globalForAdminManagement.adminManagementDbWarningLogged = true;

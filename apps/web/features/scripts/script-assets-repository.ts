@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { CoverCopy, Prisma, ShootingChecklist, ShotPlan, SubtitleBlock } from "@prisma/client";
 import { createAiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
@@ -7,6 +8,7 @@ import type { ScriptProductionAssetsRecord, ShotPlanItemRecord, VideoScriptRecor
 import { ensurePromptVersionRecord } from "@/features/admin/prompt-admin-repository";
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
+import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 import { getProduct } from "@/features/products/product-repository";
 import { getVideoScript, ScriptInputError, ScriptNotFoundError, ScriptPermissionError } from "@/features/scripts/script-repository";
 
@@ -60,6 +62,7 @@ export async function generateScriptProductionAssets(scriptId: string): Promise<
     type: "shot_plan_generation",
     promptName: prompt.name,
     promptVersion: prompt.version,
+    systemPrompt: prompt.systemContent,
     input: generationInput
   });
   const normalized = normalizeAssetsOutput(generation.output, script.id);
@@ -192,6 +195,11 @@ async function persistDatabaseAssets(input: {
     return generationRun.id;
   });
 
+  await persistGenerationSourceTraces(generationRunId, input.generationInput, [
+    { sourceType: "script", sourceId: input.script.id, relation: "uses_script" },
+    ...(input.promptVersionId ? [{ sourceType: "prompt_version", sourceId: input.promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
+
   const assets = await getDatabaseAssets(input.script);
   if (!assets) {
     throw new ScriptNotFoundError("脚本素材写入后读取失败");
@@ -201,6 +209,7 @@ async function persistDatabaseAssets(input: {
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -210,6 +219,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof ScriptInputError || error instanceof ScriptNotFoundError || error instanceof ScriptPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForScriptAssets.scriptAssetsDbWarningLogged) {
       console.warn("[script-assets] Falling back to memory store because database access failed.", error);
       globalForScriptAssets.scriptAssetsDbWarningLogged = true;

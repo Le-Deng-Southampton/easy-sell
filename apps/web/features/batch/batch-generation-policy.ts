@@ -20,6 +20,7 @@ export interface BuildBatchGenerationRunRecordInput {
   generationRunId: string | null;
   model: string;
   items: BatchGenerationItemRecord[];
+  feedbackSignalsUsed?: number;
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;
@@ -73,6 +74,7 @@ export function buildBatchGenerationRunRecord(input: BuildBatchGenerationRunReco
     model: input.model,
     itemCount: input.items.length,
     items: input.items,
+    feedbackSignalsUsed: Math.max(0, Math.floor(input.feedbackSignalsUsed ?? 0)),
     createdAt: input.createdAt.toISOString(),
     startedAt: input.startedAt?.toISOString() ?? null,
     finishedAt: input.finishedAt?.toISOString() ?? null,

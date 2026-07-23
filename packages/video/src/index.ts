@@ -15,6 +15,14 @@ export interface VideoProvider {
   submit(job: VideoProviderJob): Promise<VideoProviderResult>;
 }
 
+export const videoProviderCatalog = [
+  {
+    id: "mock-video-provider",
+    label: "Mock Video Provider",
+    description: "用于验证任务规格、额度与队列链路，不产生真实视频。"
+  }
+] as const;
+
 export class MockVideoProvider implements VideoProvider {
   name = "mock-video-provider";
 
@@ -28,6 +36,9 @@ export class MockVideoProvider implements VideoProvider {
   }
 }
 
-export function createVideoProvider() {
+export function createVideoProvider(name = "mock-video-provider") {
+  if (name !== "mock-video-provider") {
+    throw new Error(`Unsupported video provider: ${name}`);
+  }
   return new MockVideoProvider();
 }

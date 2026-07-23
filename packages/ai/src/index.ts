@@ -1,9 +1,37 @@
 import type { GenerationType } from "@content-growth/types";
+import {
+  finalizeGovernedGeneration,
+  prepareGovernedGeneration,
+  type GovernanceMetadata
+} from "@content-growth/governance";
+import {
+  AiProviderConfigurationError,
+  OpenAiResponsesProvider,
+  resolveAiProviderName
+} from "./openai-responses";
+import { DeepSeekChatProvider } from "./deepseek-chat";
+
+export {
+  AiProviderConfigurationError,
+  AiProviderRequestError,
+  OpenAiResponsesProvider,
+  getAiProviderStatus,
+  resolveAiProviderName,
+  type AiProviderStatus,
+  type OpenAiResponsesProviderOptions
+} from "./openai-responses";
+export {
+  DeepSeekChatProvider,
+  deepSeekModel,
+  readDeepSeekApiKey,
+  type DeepSeekChatProviderOptions
+} from "./deepseek-chat";
 
 export interface AiGenerateInput {
   type: GenerationType;
   promptName: string;
   promptVersion: string;
+  systemPrompt?: string;
   input: Record<string, unknown>;
 }
 
@@ -15,6 +43,7 @@ export interface AiGenerateResult {
     outputTokens: number;
     costCents: number;
   };
+  governance?: GovernanceMetadata;
 }
 
 export interface AiProvider {
@@ -38,11 +67,54 @@ export class MockAiProvider implements AiProvider {
   }
 }
 
-export function createAiProvider(provider = process.env.AI_PROVIDER ?? "mock"): AiProvider {
-  if (provider !== "mock") {
-    return new MockAiProvider();
+export class GovernedAiProvider implements AiProvider {
+  name: string;
+
+  constructor(private readonly delegate: AiProvider) {
+    this.name = `governed:${delegate.name}`;
   }
-  return new MockAiProvider();
+
+  async generate(input: AiGenerateInput): Promise<AiGenerateResult> {
+    const prepared = prepareGovernedGeneration({
+      generationType: input.type,
+      promptName: input.promptName,
+      promptVersion: input.promptVersion,
+      systemPrompt: input.systemPrompt,
+      input: input.input
+    });
+    const generated = await this.delegate.generate({
+      ...input,
+      systemPrompt: prepared.systemPrompt,
+      input: prepared.input
+    });
+    const finalized = finalizeGovernedGeneration({
+      generationType: input.type,
+      systemPrompt: prepared.systemPrompt,
+      output: generated.output,
+      provenance: prepared.provenance
+    });
+    return {
+      ...generated,
+      output: finalized.output,
+      governance: finalized.metadata
+    };
+  }
+}
+
+export function createAiProvider(provider?: string): AiProvider {
+  const resolvedProvider = resolveAiProviderName(provider);
+  switch (resolvedProvider) {
+    case "mock":
+      return new GovernedAiProvider(new MockAiProvider());
+    case "openai":
+    case "openai-responses":
+      return new GovernedAiProvider(new OpenAiResponsesProvider());
+    case "deepseek":
+    case "deepseek-chat":
+      return new GovernedAiProvider(new DeepSeekChatProvider());
+    default:
+      throw new AiProviderConfigurationError(`Unsupported AI_PROVIDER: ${resolvedProvider}`);
+  }
 }
 
 function buildMockOutput(input: AiGenerateInput): Record<string, unknown> {
@@ -183,11 +255,24 @@ function buildMockOutput(input: AiGenerateInput): Record<string, unknown> {
       const durations = Array.isArray(input.input.duration_options ?? input.input.durationOptions)
         ? ((input.input.duration_options ?? input.input.durationOptions) as unknown[]).map(Number).filter((duration) => duration === 30 || duration === 60 || duration === 90)
         : [30, 60, 90];
+      const feedback = readRecord(input.input.user_feedback);
+      const preferredAngles = readFeedbackAngles(feedback.preferred_directions);
+      const avoidedAngles = readFeedbackAngles(feedback.avoided_directions);
+      const rawFeedbackSignalsUsed = Number(feedback.signals_used ?? 0);
+      const feedbackSignalsUsed = Number.isFinite(rawFeedbackSignalsUsed) ? Math.max(0, rawFeedbackSignalsUsed) : 0;
+      const baseAngles = ["痛点对比", "流程演示", "避坑清单", "场景种草", "细节证明", "人群问答", "使用前后", "清单收藏"];
+      const availableBaseAngles = baseAngles.filter(
+        (angle) => !avoidedAngles.some((avoided) => angle.includes(avoided) || avoided.includes(angle))
+      );
+      const candidateAngles = dedupeStrings([
+        ...preferredAngles.map((angle) => `延展方向：${angle}`),
+        ...availableBaseAngles
+      ]);
       return {
         batch_items: Array.from({ length: count }, (_, index) => ({
-          angle: ["痛点对比", "流程演示", "避坑清单", "场景种草", "细节证明", "人群问答", "使用前后", "清单收藏"][index] ?? `批量方向 ${index + 1}`,
+          angle: candidateAngles[index] ?? `批量方向 ${index + 1}`,
           duration_seconds: durations[index % durations.length] ?? 30,
-          script_brief: `围绕 ${productName} 的第 ${index + 1} 个差异化方向生成原创脚本。`
+          script_brief: `围绕 ${productName} 的第 ${index + 1} 个差异化方向生成原创脚本。${feedbackSignalsUsed > 0 ? `本轮已吸收 ${feedbackSignalsUsed} 条用户反馈。` : ""}`
         }))
       };
     }
@@ -197,4 +282,31 @@ function buildMockOutput(input: AiGenerateInput): Record<string, unknown> {
         items: ["可用于页面联调", "可替换为真实模型供应商"]
       };
   }
+}
+
+function readRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function readFeedbackAngles(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .map((item) => readRecord(item))
+    .map((item) => String(item.angle ?? "").trim())
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+function dedupeStrings(values: string[]): string[] {
+  const seen = new Set<string>();
+  return values.filter((value) => {
+    const key = value.toLowerCase();
+    if (!key || seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }

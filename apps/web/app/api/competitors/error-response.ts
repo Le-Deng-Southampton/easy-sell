@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   CompetitorInputError,
   CompetitorNotFoundError,
@@ -6,6 +7,8 @@ import {
 } from "@/features/competitors/competitor-repository";
 
 export function competitorErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof CompetitorInputError || error instanceof CompetitorNotFoundError || error instanceof CompetitorPermissionError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

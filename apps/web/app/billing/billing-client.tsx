@@ -133,11 +133,21 @@ export function BillingClient({
                         <div className="font-semibold">{plan.name}</div>
                         {isCurrent ? <Badge tone="success">current</Badge> : null}
                       </div>
-                      <div className="mt-1 text-xl font-bold">{formatPrice(plan.priceCents)}</div>
+                      <div className="mt-1 text-xl font-bold">{formatPlanPrice(plan)}</div>
                       <div className="mt-2 text-xs text-slate-500">{formatPlanFeatures(plan.features)}</div>
                     </div>
-                    <Button variant={isCurrent ? "secondary" : "primary"} onClick={() => changePlan(plan.id)} disabled={isCurrent || changingPlanId === plan.id}>
-                      {changingPlanId === plan.id ? "配置中" : isCurrent ? "已启用" : "配置套餐"}
+                    <Button
+                      variant={isCurrent ? "secondary" : "primary"}
+                      onClick={() => changePlan(plan.id)}
+                      disabled={isCurrent || changingPlanId === plan.id || billing.edition === "free"}
+                    >
+                      {changingPlanId === plan.id
+                        ? "配置中"
+                        : isCurrent
+                          ? "已启用"
+                          : billing.edition === "free"
+                            ? "正式版可升级"
+                            : "配置套餐"}
                     </Button>
                   </div>
                   <div className="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
@@ -176,8 +186,11 @@ export function BillingClient({
   );
 }
 
-function formatPrice(priceCents: number): string {
-  return priceCents > 0 ? `¥${(priceCents / 100).toFixed(0)} / 月` : "联系销售";
+function formatPlanPrice(plan: BillingOverviewRecord["currentPlan"]): string {
+  if (plan.priceCents > 0) {
+    return `¥${(plan.priceCents / 100).toFixed(0)} / 月`;
+  }
+  return plan.features.contactSales ? "联系销售" : "永久免费";
 }
 
 function formatPlanFeatures(features: Record<string, unknown>): string {
@@ -185,7 +198,22 @@ function formatPlanFeatures(features: Record<string, unknown>): string {
   if (entries.length === 0) {
     return "基础功能";
   }
-  return entries.map(([key, value]) => `${key}: ${String(value)}`).join(" / ");
+  const featureLabels: Record<string, string> = {
+    cloudAccess: "云端访问",
+    teamSeats: "成员席位",
+    packageExport: "素材包导出",
+    batchGeneration: "批量生成",
+    platformRewrite: "平台改写",
+    videoProvider: "视频任务",
+    digitalHuman: "数字人",
+    autoEditing: "自动剪辑",
+    privatePrompt: "私有 Prompt",
+    privateDeployment: "私有化部署"
+  };
+  return entries
+    .filter(([key]) => key !== "contactSales")
+    .map(([key, value]) => `${featureLabels[key] ?? key}: ${value === true ? "支持" : String(value)}`)
+    .join(" / ");
 }
 
 function formatDate(value: string): string {

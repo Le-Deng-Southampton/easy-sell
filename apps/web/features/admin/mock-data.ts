@@ -13,6 +13,7 @@ export const navigationItems = [
   { href: "/team", label: "团队权限" },
   { href: "/billing", label: "套餐额度" },
   { href: "/admin", label: "管理后台" },
+  { href: "/governance", label: "AI 治理诊断", badge: "闭环" },
   { href: "/settings", label: "系统设置" }
 ];
 

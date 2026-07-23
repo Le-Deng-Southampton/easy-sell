@@ -22,6 +22,7 @@
       "@content-growth/storage": ["packages/storage/src/index.ts"],
       "@content-growth/prompts": ["packages/prompts/src/index.ts"],
       "@content-growth/compliance": ["packages/compliance/src/index.ts"],
+      "@content-growth/governance": ["packages/governance/src/index.ts"],
       "@content-growth/utils": ["packages/utils/src/index.ts"]
     }
   }

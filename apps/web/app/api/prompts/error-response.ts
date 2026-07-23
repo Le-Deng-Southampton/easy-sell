@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   PromptAdminInputError,
   PromptAdminNotFoundError,
@@ -6,6 +7,8 @@ import {
 } from "@/features/admin/prompt-admin-repository";
 
 export function promptAdminErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof PromptAdminInputError || error instanceof PromptAdminNotFoundError || error instanceof PromptAdminPermissionError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

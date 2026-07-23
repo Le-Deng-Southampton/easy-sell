@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type {
   AudienceLibrary,
   BrandVoiceTemplate,
@@ -314,6 +315,7 @@ async function requireTemplateWritePermission() {
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -327,6 +329,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     ) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForTemplateLibrary.templateLibraryDbWarningLogged) {
       console.warn("[templates] Falling back to memory store because database access failed.", error);
       globalForTemplateLibrary.templateLibraryDbWarningLogged = true;

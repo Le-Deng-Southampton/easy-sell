@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import { BillingInputError, BillingPermissionError, BillingQuotaExceededError } from "@/features/billing/billing-repository";
 import { billingErrorResponse } from "@/app/api/billing/error-response";
 import { PackageInputError, PackageNotFoundError, PackagePermissionError } from "@/features/packages/package-repository";
@@ -6,6 +7,8 @@ import { ProductNotFoundError } from "@/features/products/product-repository";
 import { ScriptInputError, ScriptNotFoundError, ScriptPermissionError } from "@/features/scripts/script-repository";
 
 export function packageErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof BillingInputError || error instanceof BillingPermissionError || error instanceof BillingQuotaExceededError) {
     return billingErrorResponse(error);
   }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   TemplateLibraryInputError,
   TemplateLibraryNotFoundError,
@@ -6,6 +7,8 @@ import {
 } from "@/features/templates/template-library-repository";
 
 export function templateLibraryErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (
     error instanceof TemplateLibraryInputError ||
     error instanceof TemplateLibraryNotFoundError ||

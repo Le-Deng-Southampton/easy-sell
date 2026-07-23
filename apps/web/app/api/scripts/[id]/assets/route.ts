@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import { generateScriptProductionAssets, getScriptProductionAssets } from "@/features/scripts/script-assets-repository";
 import { ScriptInputError, ScriptNotFoundError, ScriptPermissionError } from "@/features/scripts/script-repository";
 import { BillingInputError, BillingPermissionError, BillingQuotaExceededError } from "@/features/billing/billing-repository";
@@ -31,6 +32,8 @@ export async function POST(_request: Request, context: ScriptAssetsRouteContext)
 }
 
 function scriptAssetsErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof BillingInputError || error instanceof BillingPermissionError || error instanceof BillingQuotaExceededError) {
     return billingErrorResponse(error);
   }

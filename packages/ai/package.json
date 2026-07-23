@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@content-growth/governance": "workspace:*",
     "@content-growth/types": "workspace:*"
   },
   "devDependencies": {

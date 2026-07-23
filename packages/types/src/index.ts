@@ -18,6 +18,16 @@ export type GenerationType =
   | "auto_editing";
 
 export type VideoTaskKind = "video_generation" | "digital_human_generation" | "auto_editing";
+export type VideoAspectRatio = "9:16" | "1:1" | "16:9";
+export type VideoQualityMode = "economy" | "quality";
+
+export interface VideoTaskConfiguration {
+  aspectRatio: VideoAspectRatio;
+  captions: boolean;
+  language: string;
+  qualityMode: VideoQualityMode;
+  approvalConfirmed: boolean;
+}
 
 export type ProductStatus = "draft" | "ready" | "analyzing" | "completed";
 
@@ -58,9 +68,27 @@ export interface ProductImageRecord {
   createdAt: string;
 }
 
+export type ProductMediaKind = "image" | "video";
+export type ProductMediaSource = "user_upload" | "ai_generated";
+
+export interface ProductMediaRecord {
+  id: string;
+  fileUrl: string;
+  fileName: string;
+  mimeType: string;
+  mediaType: ProductMediaKind;
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+  source: ProductMediaSource;
+  authorizationConfirmed: boolean;
+  createdAt: string;
+}
+
 export interface ProductDetail extends ProductSummary {
   brandTone: string;
   images: ProductImageRecord[];
+  media: ProductMediaRecord[];
   sellingPoints: ProductSellingPointRecord[];
   audiences: ProductAudienceRecord[];
   scenarios: ProductScenarioRecord[];
@@ -293,6 +321,11 @@ export interface VideoTaskInput {
   packageId?: string;
   provider?: string;
   avatarId?: string;
+  aspectRatio?: VideoAspectRatio;
+  captions?: boolean;
+  language?: string;
+  qualityMode?: VideoQualityMode;
+  approvalConfirmed?: boolean;
 }
 
 export interface VideoTaskRecord {
@@ -301,10 +334,24 @@ export interface VideoTaskRecord {
   scriptId: string | null;
   packageId: string | null;
   provider: string;
+  configuration: VideoTaskConfiguration;
   status: JobStatus;
   outputUrl: string | null;
   error: string | null;
   createdAt: string;
+}
+
+export interface VideoRenderQualityCheck {
+  id: "duration" | "dimensions" | "authorization" | "user_media" | "text_compliance" | "ai_fill";
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface VideoRenderResult {
+  task: VideoTaskRecord;
+  checks: VideoRenderQualityCheck[];
+  audioMode: "openai_tts" | "silent";
 }
 
 export type KnowledgeBaseStatus = "inactive" | "indexing" | "ready" | "error";
@@ -539,6 +586,8 @@ export interface SubscriptionRecord {
   createdAt: string;
 }
 
+export type ProductEdition = "commercial" | "free";
+
 export interface QuotaBalanceRecord {
   actionType: BillingActionType;
   label: string;
@@ -559,6 +608,7 @@ export interface UsageLedgerRecord {
 }
 
 export interface BillingOverviewRecord {
+  edition: ProductEdition;
   organizationId: string;
   organizationName: string;
   currentPlan: PlanRecord;
@@ -725,8 +775,50 @@ export interface BatchGenerationRunRecord {
   model: string;
   itemCount: number;
   items: BatchGenerationItemRecord[];
+  feedbackSignalsUsed: number;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
   error: string | null;
+}
+
+export type ProductFeedbackSignal = "prefer" | "avoid" | "clear";
+
+export interface ProductFeedbackInput {
+  batchId?: string;
+  itemIndex?: number;
+  signal?: ProductFeedbackSignal;
+  note?: string;
+}
+
+export interface ProductFeedbackSnapshot {
+  batchId: string;
+  generationRunId: string | null;
+  itemIndex: number;
+  angle: string;
+  scriptBrief: string;
+  scriptId: string | null;
+  scriptTitle: string | null;
+}
+
+export interface ProductFeedbackRecord {
+  id: string;
+  productId: string;
+  signal: ProductFeedbackSignal;
+  note: string;
+  snapshot: ProductFeedbackSnapshot;
+  createdAt: string;
+}
+
+export interface ProductFeedbackDirection {
+  angle: string;
+  note: string;
+}
+
+export interface ProductFeedbackSummary {
+  activeCount: number;
+  preferCount: number;
+  avoidCount: number;
+  preferredDirections: ProductFeedbackDirection[];
+  avoidedDirections: ProductFeedbackDirection[];
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   deleteProduct,
   getProduct,
@@ -46,6 +47,8 @@ export async function DELETE(_request: Request, context: ProductRouteContext) {
 }
 
 function productErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof ProductInputError || error instanceof ProductNotFoundError || error instanceof ProductPermissionError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   AnalysisInputError,
   AnalysisNotFoundError,
@@ -37,6 +38,8 @@ export async function POST(_request: Request, context: ProductAnalysisRouteConte
 }
 
 function analysisErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof BillingInputError || error instanceof BillingPermissionError || error instanceof BillingQuotaExceededError) {
     return billingErrorResponse(error);
   }

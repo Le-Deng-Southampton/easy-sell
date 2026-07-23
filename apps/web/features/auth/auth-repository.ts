@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { Organization, OrganizationMember, Role, User } from "@prisma/client";
 import { prisma } from "@content-growth/database";
 import type { RoleName } from "@content-growth/types";
@@ -392,6 +393,7 @@ async function ensureDatabaseRole(orgId: string, roleName: RoleName): Promise<Ro
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -402,6 +404,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
       throw error;
     }
 
+    assertMemoryFallbackAllowed(error);
     if (!globalForAuth.authDbWarningLogged) {
       console.warn("[auth] Falling back to memory store because database access failed.", error);
       globalForAuth.authDbWarningLogged = true;
@@ -455,8 +458,14 @@ function buildMemoryAuthResult(
   role: MemoryRole,
   warning?: string
 ): AuthResult {
+  const publicUser: AuthUser = {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    status: user.status
+  };
   const context: AuthContext = {
-    user,
+    user: publicUser,
     organization,
     member: {
       id: member.id,

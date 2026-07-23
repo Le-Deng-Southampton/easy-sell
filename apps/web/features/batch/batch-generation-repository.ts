@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { JobRun, Prisma } from "@prisma/client";
 import { createAiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
@@ -13,8 +14,10 @@ import { ensurePromptVersionRecord } from "@/features/admin/prompt-admin-reposit
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
 import { getProduct, listProducts } from "@/features/products/product-repository";
+import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 import { generateVideoScript } from "@/features/scripts/script-repository";
 import { getTemplateLibraryOverview } from "@/features/templates/template-library-repository";
+import { getProductFeedbackContext } from "@/features/feedback/product-feedback-store";
 import { buildBatchGenerationRunRecord, normalizeBatchGenerationInput, normalizeBatchGenerationOutput } from "./batch-generation-policy";
 
 export type BatchGenerationDataSource = "database" | "memory";
@@ -81,17 +84,28 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
   const normalizedInput = normalizeBatchGenerationInput(input);
   await consumeQuota("batch_generation", { refId: product.id });
   const startedAt = new Date();
-  const pendingJob = await tryDatabase(() => createDatabaseBatchJob({ product, normalizedInput, startedAt }));
+  const feedbackContext = await getProductFeedbackContext(product.id);
+  const feedbackSignalsUsed =
+    feedbackContext.summary.preferredDirections.length + feedbackContext.summary.avoidedDirections.length;
+  const pendingJob = await tryDatabase(() =>
+    createDatabaseBatchJob({ product, normalizedInput, feedbackContext: feedbackContext.promptContext, startedAt })
+  );
 
   try {
     const prompt = await loadPrompt("batch-generation");
     const provider = createAiProvider();
     const templates = await getTemplateLibraryOverview().catch(() => null);
-    const generationInput = buildBatchPromptInput(product, normalizedInput, templates?.templates.categoryTemplates ?? []);
+    const generationInput = buildBatchPromptInput(
+      product,
+      normalizedInput,
+      templates?.templates.categoryTemplates ?? [],
+      feedbackContext.promptContext
+    );
     const generation = await provider.generate({
       type: "batch_generation",
       promptName: prompt.name,
       promptVersion: prompt.version,
+      systemPrompt: prompt.systemContent,
       input: generationInput
     });
     const batchItems = normalizeBatchGenerationOutput(generation.output, normalizedInput.durationOptions, normalizedInput.generationCount);
@@ -148,6 +162,7 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
       return persistDatabaseBatch({
         product,
         normalizedInput,
+        feedbackContext: feedbackContext.promptContext,
         generationRunId,
         model: generation.model,
         items,
@@ -156,7 +171,7 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
       });
     });
     if (databaseResult) {
-      return { batch: databaseResult, dataSource: "database" };
+      return { batch: databaseResult, dataSource: "database", warning: feedbackContext.warning };
     }
 
     const finishedAt = new Date();
@@ -168,6 +183,7 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
       generationRunId: `generation_${randomUUID()}`,
       model: generation.model,
       items,
+      feedbackSignalsUsed,
       createdAt: startedAt,
       startedAt,
       finishedAt,
@@ -192,6 +208,7 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
           persistDatabaseBatch({
             product,
             normalizedInput,
+            feedbackContext: feedbackContext.promptContext,
             generationRunId: null,
             model: "unknown",
             items: [],
@@ -200,7 +217,7 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
           })
         );
     if (databaseResult) {
-      return { batch: databaseResult, dataSource: "database" };
+      return { batch: databaseResult, dataSource: "database", warning: feedbackContext.warning };
     }
     const finishedAt = new Date();
     const batch = buildBatchGenerationRunRecord({
@@ -211,6 +228,7 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
       generationRunId: null,
       model: "unknown",
       items: [],
+      feedbackSignalsUsed,
       createdAt: startedAt,
       startedAt,
       finishedAt,
@@ -263,12 +281,16 @@ async function persistGenerationRun(input: {
       model: input.model
     }
   });
+  await persistGenerationSourceTraces(generationRun.id, input.input, [
+    ...(input.promptVersionId ? [{ sourceType: "prompt_version", sourceId: input.promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
   return generationRun.id;
 }
 
 async function createDatabaseBatchJob(input: {
   product: ProductDetail;
   normalizedInput: ReturnType<typeof normalizeBatchGenerationInput>;
+  feedbackContext: Record<string, unknown>;
   startedAt: Date;
 }): Promise<BatchGenerationRunRecord> {
   const job = await prisma.jobRun.create({
@@ -278,7 +300,8 @@ async function createDatabaseBatchJob(input: {
       payloadJson: toInputJson({
         productId: input.product.id,
         productName: input.product.name,
-        ...input.normalizedInput
+        ...input.normalizedInput,
+        user_feedback: input.feedbackContext
       }),
       resultJson: toInputJson({ items: [] }),
       startedAt: input.startedAt
@@ -290,6 +313,7 @@ async function createDatabaseBatchJob(input: {
 async function persistDatabaseBatch(input: {
   product: ProductDetail;
   normalizedInput: ReturnType<typeof normalizeBatchGenerationInput>;
+  feedbackContext: Record<string, unknown>;
   generationRunId: string | null;
   model: string;
   items: BatchGenerationItemRecord[];
@@ -304,7 +328,8 @@ async function persistDatabaseBatch(input: {
       payloadJson: toInputJson({
         productId: input.product.id,
         productName: input.product.name,
-        ...input.normalizedInput
+        ...input.normalizedInput,
+        user_feedback: input.feedbackContext
       }),
       resultJson: toInputJson({
         generationRunId: input.generationRunId,
@@ -345,6 +370,7 @@ async function finishDatabaseBatchJob(input: {
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
   try {
@@ -353,6 +379,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof BatchGenerationInputError || error instanceof BatchGenerationPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForBatchGeneration.batchGenerationDbWarningLogged) {
       console.warn("[batch] Falling back to memory store because database access failed.", error);
       globalForBatchGeneration.batchGenerationDbWarningLogged = true;
@@ -384,7 +411,8 @@ async function requireGenerationWritePermission(): Promise<void> {
 function buildBatchPromptInput(
   product: ProductDetail,
   input: ReturnType<typeof normalizeBatchGenerationInput>,
-  categoryTemplates: unknown[]
+  categoryTemplates: unknown[],
+  feedbackContext: Record<string, unknown>
 ): Record<string, unknown> {
   return {
     productId: product.id,
@@ -393,7 +421,8 @@ function buildBatchPromptInput(
     generation_count: input.generationCount,
     duration_options: input.durationOptions,
     platform: input.platform,
-    category_templates: categoryTemplates
+    category_templates: categoryTemplates,
+    user_feedback: feedbackContext
   };
 }
 
@@ -401,6 +430,7 @@ function mapDatabaseBatch(job: JobRun): BatchGenerationRunRecord {
   const payload = readPayload(job);
   const result = readResult(job);
   const items = readBatchItems(result.items);
+  const feedbackContext = readJsonRecord(readJsonRecord(job.payloadJson).user_feedback);
   return {
     id: job.id,
     productId: payload.productId,
@@ -410,6 +440,7 @@ function mapDatabaseBatch(job: JobRun): BatchGenerationRunRecord {
     model: typeof result.model === "string" ? result.model : "unknown",
     itemCount: items.length,
     items,
+    feedbackSignalsUsed: normalizeFeedbackCount(feedbackContext.signals_used),
     createdAt: job.createdAt.toISOString(),
     startedAt: job.startedAt?.toISOString() ?? null,
     finishedAt: job.finishedAt?.toISOString() ?? null,
@@ -437,6 +468,11 @@ function readBatchItems(value: unknown): BatchGenerationItemRecord[] {
 function normalizeDuration(value: unknown): 30 | 60 | 90 {
   const duration = Number(value);
   return duration === 30 || duration === 60 || duration === 90 ? duration : 30;
+}
+
+function normalizeFeedbackCount(value: unknown): number {
+  const count = Number(value);
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 }
 
 function normalizeJobStatus(value: string): BatchGenerationRunRecord["status"] {

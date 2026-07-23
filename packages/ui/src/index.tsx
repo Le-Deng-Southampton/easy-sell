@@ -8,7 +8,7 @@ export function Card({
   children: ReactNode;
   className?: string;
 }) {
-  return <section className={cn("rounded-lg border border-slate-200 bg-white p-5 shadow-sm", className)}>{children}</section>;
+  return <section className={cn("rounded-2xl border border-slate-200 bg-white p-5", className)}>{children}</section>;
 }
 
 export function Badge({
@@ -38,14 +38,14 @@ export function Button({
   variant?: "primary" | "secondary" | "ghost";
 }) {
   const variants = {
-    primary: "bg-blue-600 text-white hover:bg-blue-700",
+    primary: "bg-violet-600 text-white hover:bg-violet-500",
     secondary: "bg-slate-100 text-slate-900 hover:bg-slate-200",
     ghost: "bg-transparent text-slate-700 hover:bg-slate-100"
   };
   return (
     <button
       type={type}
-      className={cn("rounded-md px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60", variants[variant], className)}
+      className={cn("rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60", variants[variant], className)}
       {...props}
     >
       {children}

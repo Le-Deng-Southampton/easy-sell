@@ -1,7 +1,7 @@
 import path from "node:path";
 
 const DEFAULT_WEB_URL = "http://localhost:3000";
-const APP_TITLE = "AI 短视频内容增长平台";
+const APP_TITLE = "易捷售｜短视频获客内容助手";
 
 export function resolveDesktopWebUrl(env = process.env) {
   return normalizeHttpUrl(env.DESKTOP_WEB_URL) ?? normalizeHttpUrl(env.APP_BASE_URL) ?? DEFAULT_WEB_URL;

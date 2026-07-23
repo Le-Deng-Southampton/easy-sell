@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   createProduct,
   listProducts,
@@ -10,8 +11,12 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const result = await listProducts();
-  return NextResponse.json(result);
+  try {
+    const result = await listProducts();
+    return NextResponse.json(result);
+  } catch (error) {
+    return productErrorResponse(error);
+  }
 }
 
 export async function POST(request: Request) {
@@ -25,6 +30,8 @@ export async function POST(request: Request) {
 }
 
 function productErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof ProductInputError || error instanceof ProductNotFoundError || error instanceof ProductPermissionError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

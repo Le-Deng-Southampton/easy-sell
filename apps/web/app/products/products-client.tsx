@@ -26,9 +26,9 @@ type ProductListResponse = {
 
 const emptyForm: ProductFormState = {
   name: "",
-  category: "",
+  category: "其他",
   price: "",
-  brandTone: "",
+  brandTone: "真实、清楚、可信",
   status: "ready",
   sellingPoints: "",
   audiences: "",
@@ -65,28 +65,6 @@ export function ProductsClient({
     () => [...products].sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()),
     [products]
   );
-
-  async function refreshProducts() {
-    setIsLoading(true);
-    setError("");
-
-    try {
-      const response = await fetch("/api/products", { cache: "no-store" });
-      const payload = (await response.json()) as ProductListResponse;
-      if (!response.ok) {
-        throw new Error(payload.error ?? "商品列表读取失败");
-      }
-
-      setProducts(payload.products ?? []);
-      setDataSource(payload.dataSource ?? "memory");
-      setWarning(payload.warning ?? "");
-      setMessage("商品列表已刷新");
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "商品列表读取失败");
-    } finally {
-      setIsLoading(false);
-    }
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,10 +131,14 @@ export function ProductsClient({
     }
   }
 
-  async function handleImageUpload(productId: string, event: ChangeEvent<HTMLInputElement>) {
+  async function handleAssetUpload(productId: string, event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) {
+      return;
+    }
+    const isVideo = file.type.startsWith("video/");
+    if (isVideo && !window.confirm("请确认：该视频由你拍摄或已获得使用授权。确认继续上传？")) {
       return;
     }
 
@@ -165,23 +147,30 @@ export function ProductsClient({
     setMessage("");
 
     try {
+      const metadata = isVideo ? await readVideoMetadata(file) : {};
       const formData = new FormData();
       formData.append("file", file);
-      const response = await fetch(`/api/products/${productId}/images`, {
+      if (isVideo) {
+        formData.append("authorizationConfirmed", "true");
+        if (metadata.width) formData.append("width", String(metadata.width));
+        if (metadata.height) formData.append("height", String(metadata.height));
+        if (metadata.durationSeconds) formData.append("durationSeconds", String(metadata.durationSeconds));
+      }
+      const response = await fetch(`/api/products/${productId}/${isVideo ? "media" : "images"}`, {
         method: "POST",
         body: formData
       });
       const result = (await response.json()) as ProductListResponse;
       if (!response.ok || !result.product) {
-        throw new Error(result.error ?? "图片上传失败");
+        throw new Error(result.error ?? "素材上传失败");
       }
 
       replaceProduct(result.product);
       setDataSource(result.dataSource ?? dataSource);
       setWarning(result.warning ?? "");
-      setMessage("商品图片已上传");
+      setMessage(isVideo ? "实拍视频已上传并记录素材授权" : "商品图片已上传");
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "图片上传失败");
+      setError(requestError instanceof Error ? requestError.message : "素材上传失败");
     } finally {
       setUploadingProductId(null);
     }
@@ -205,6 +194,27 @@ export function ProductsClient({
       setMessage("商品图片已删除");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "图片删除失败");
+    } finally {
+      setUploadingProductId(null);
+    }
+  }
+
+  async function handleMediaDelete(productId: string, mediaId: string) {
+    setUploadingProductId(productId);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/products/${productId}/media/${mediaId}`, { method: "DELETE" });
+      const result = (await response.json()) as ProductListResponse;
+      if (!response.ok || !result.product) {
+        throw new Error(result.error ?? "素材删除失败");
+      }
+      replaceProduct(result.product);
+      setDataSource(result.dataSource ?? dataSource);
+      setWarning(result.warning ?? "");
+      setMessage("商品素材已删除");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "素材删除失败");
     } finally {
       setUploadingProductId(null);
     }
@@ -243,88 +253,72 @@ export function ProductsClient({
   return (
     <div className="grid gap-5 lg:grid-cols-[0.9fr_1.1fr]">
       <Card>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">{editingId ? "编辑商品" : "创建商品"}</h2>
-            <p className="mt-1 text-sm text-slate-500">商品档案会作为后续分析、脚本和素材包生成的统一输入。</p>
-          </div>
-          <Badge tone={dataSource === "database" ? "success" : "warning"}>{dataSource === "database" ? "Database" : "Memory"}</Badge>
+        <div>
+          <h2 className="text-lg font-semibold">{editingId ? "编辑商品" : "添加商品"}</h2>
+          <p className="mt-1 text-sm text-slate-500">先填写名称和核心卖点，其他信息可以稍后补充。</p>
         </div>
 
         <form className="mt-4 space-y-3" onSubmit={handleSubmit}>
           <Field label="商品名称" required>
             <input
               className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+              required
               value={form.name}
               onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
               placeholder="例如：茶树控油净痘精华液"
             />
           </Field>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="类目" required>
-              <input
-                className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
-                value={form.category}
-                onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
-                placeholder="美妆 / 小家电 / 食品"
-              />
-            </Field>
-            <Field label="价格">
-              <input
-                className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
-                value={form.price}
-                onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
-                placeholder="129"
-              />
-            </Field>
-          </div>
-          <Field label="品牌语气">
-            <input
-              className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
-              value={form.brandTone}
-              onChange={(event) => setForm((current) => ({ ...current, brandTone: event.target.value }))}
-              placeholder="专业、克制、可信"
-            />
-          </Field>
-          <Field label="商品状态">
-            <select
-              className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
-              value={form.status}
-              onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as ProductStatus }))}
-            >
-              {Object.entries(statusMeta).map(([status, meta]) => (
-                <option key={status} value={status}>
-                  {meta.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="卖点">
+          <Field label="核心卖点" required>
             <textarea
               className="mt-1 min-h-24 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+              required
               value={form.sellingPoints}
               onChange={(event) => setForm((current) => ({ ...current, sellingPoints: event.target.value }))}
-              placeholder={"每行一个卖点，可写成：控油清爽 - 适合短视频场景演示"}
+              placeholder={"每行一个卖点，例如：清爽不黏腻\n适合通勤随身携带"}
             />
           </Field>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label="目标人群">
-              <textarea
-                className="mt-1 min-h-20 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
-                value={form.audiences}
-                onChange={(event) => setForm((current) => ({ ...current, audiences: event.target.value }))}
-                placeholder="每行一个人群"
-              />
-            </Field>
-            <Field label="使用场景">
-              <textarea
-                className="mt-1 min-h-20 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
-                value={form.scenarios}
-                onChange={(event) => setForm((current) => ({ ...current, scenarios: event.target.value }))}
-                placeholder="每行一个场景"
-              />
-            </Field>
-          </div>
+
+          <details className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <summary className="cursor-pointer text-sm font-medium text-slate-600">补充信息（可选）</summary>
+            <div className="mt-4 space-y-3">
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="类目">
+                  <input
+                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    value={form.category}
+                    onChange={(event) => setForm((current) => ({ ...current, category: event.target.value || "其他" }))}
+                    placeholder="美妆 / 小家电 / 食品"
+                  />
+                </Field>
+                <Field label="价格">
+                  <input
+                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    value={form.price}
+                    onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))}
+                    placeholder="129"
+                  />
+                </Field>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="目标人群">
+                  <textarea
+                    className="mt-1 min-h-20 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    value={form.audiences}
+                    onChange={(event) => setForm((current) => ({ ...current, audiences: event.target.value }))}
+                    placeholder="例如：经常出油的年轻上班族"
+                  />
+                </Field>
+                <Field label="使用场景">
+                  <textarea
+                    className="mt-1 min-h-20 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    value={form.scenarios}
+                    onChange={(event) => setForm((current) => ({ ...current, scenarios: event.target.value }))}
+                    placeholder="例如：早晨护肤、通勤补涂"
+                  />
+                </Field>
+              </div>
+            </div>
+          </details>
 
           {warning ? <div className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">{warning}</div> : null}
           {message ? <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">{message}</div> : null}
@@ -332,16 +326,13 @@ export function ProductsClient({
 
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={isLoading}>
-              {editingId ? "保存修改" : "保存商品档案"}
+              {editingId ? "保存修改" : "保存并添加素材"}
             </Button>
             {editingId ? (
               <Button variant="secondary" onClick={resetForm} disabled={isLoading}>
                 取消编辑
               </Button>
             ) : null}
-            <Button variant="ghost" onClick={refreshProducts} disabled={isLoading}>
-              刷新列表
-            </Button>
           </div>
         </form>
       </Card>
@@ -350,9 +341,8 @@ export function ProductsClient({
         <div className="mb-4 flex items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">商品列表</h2>
-            <p className="mt-1 text-sm text-slate-500">当前组织下共有 {products.length} 个商品档案。</p>
+            <p className="mt-1 text-sm text-slate-500">已添加 {products.length} 件商品。</p>
           </div>
-          <Badge tone="info">组织隔离</Badge>
         </div>
 
         <div className="space-y-3">
@@ -385,7 +375,7 @@ export function ProductsClient({
                       <span>人群：{product.audience}</span>
                       <span>场景：{product.scenario}</span>
                       <span>品牌语气：{product.brandTone || "未设置"}</span>
-                      <span>卖点：{product.sellingPoints.length || 0} 条</span>
+                      <span>素材：{product.images.length} 张图片 · {product.media.filter((item) => item.mediaType === "video").length} 段视频</span>
                     </div>
 
                     {product.sellingPoints.length > 0 ? (
@@ -416,23 +406,65 @@ export function ProductsClient({
                       </div>
                     ) : null}
 
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <Button variant="secondary" onClick={() => startEditing(product)} disabled={isLoading || uploadingProductId === product.id}>
-                        编辑
-                      </Button>
-                      <Button variant="ghost" onClick={() => handleDelete(product.id)} disabled={isLoading || uploadingProductId === product.id}>
-                        删除
-                      </Button>
-                      <label className="inline-flex cursor-pointer rounded-md bg-slate-100 px-3 py-2 text-sm font-medium text-slate-900 transition hover:bg-slate-200">
-                        {uploadingProductId === product.id ? "上传中" : "上传图片"}
+                    {product.media.length > 0 ? (
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        {product.media.map((media) => (
+                          <div key={media.id} className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                            {media.mediaType === "video" ? (
+                              <video className="aspect-video w-full bg-black object-cover" controls preload="metadata" src={media.fileUrl} />
+                            ) : (
+                              <img className="aspect-video w-full object-cover" src={media.fileUrl} alt={media.fileName} />
+                            )}
+                            <div className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-slate-500">
+                              <span className="truncate">{media.fileName}</span>
+                              <button
+                                className="shrink-0 text-rose-400 hover:text-rose-300"
+                                type="button"
+                                onClick={() => handleMediaDelete(product.id, media.id)}
+                                disabled={uploadingProductId === product.id}
+                              >
+                                删除
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="mt-4 flex flex-wrap items-start gap-2">
+                      <label className="inline-flex cursor-pointer rounded-md bg-violet-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-violet-500">
+                        {uploadingProductId === product.id ? "上传中" : "添加图片或实拍视频"}
                         <input
                           className="sr-only"
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                           disabled={uploadingProductId === product.id}
-                          onChange={(event) => handleImageUpload(product.id, event)}
+                          onChange={(event) => handleAssetUpload(product.id, event)}
                         />
                       </label>
+                      <details className="relative">
+                        <summary className="cursor-pointer list-none rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-500 hover:text-slate-200">
+                          管理
+                        </summary>
+                        <div className="absolute right-0 top-11 z-10 flex min-w-28 flex-col gap-1 rounded-xl border border-slate-200 bg-slate-50 p-2 shadow-xl">
+                          <button
+                            className="rounded-lg px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-100"
+                            onClick={() => startEditing(product)}
+                            disabled={isLoading || uploadingProductId === product.id}
+                            type="button"
+                          >
+                            编辑商品
+                          </button>
+                          <button
+                            className="rounded-lg px-3 py-2 text-left text-sm text-rose-400 hover:bg-rose-500/10"
+                            onClick={() => handleDelete(product.id)}
+                            disabled={isLoading || uploadingProductId === product.id}
+                            type="button"
+                          >
+                            删除商品
+                          </button>
+                        </div>
+                      </details>
                     </div>
                   </div>
                 </div>
@@ -474,6 +506,28 @@ function formToPayload(form: ProductFormState): ProductMutationInput {
       return { name, description: descriptionParts.join(" - ") };
     })
   };
+}
+
+function readVideoMetadata(file: File): Promise<{ width?: number; height?: number; durationSeconds?: number }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      const metadata = {
+        width: video.videoWidth || undefined,
+        height: video.videoHeight || undefined,
+        durationSeconds: Number.isFinite(video.duration) ? video.duration : undefined
+      };
+      URL.revokeObjectURL(url);
+      resolve(metadata);
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("无法读取视频信息，请确认文件未损坏"));
+    };
+    video.src = url;
+  });
 }
 
 function lines(value: string): string[] {

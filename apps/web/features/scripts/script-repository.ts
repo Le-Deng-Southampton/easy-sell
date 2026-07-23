@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { Prisma, ScriptVersion, VideoScript } from "@prisma/client";
 import { createAiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
@@ -17,6 +18,7 @@ import { getLatestProductAnalysis, listLatestProductAnalyses } from "@/features/
 import { ensurePromptVersionRecord } from "@/features/admin/prompt-admin-repository";
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
+import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 import { getProduct, listProducts } from "@/features/products/product-repository";
 import { applyScriptRewrite, normalizeRewriteOutput } from "./script-revision-policy";
 
@@ -143,6 +145,7 @@ export async function generateVideoScript(
     type: "script_generation",
     promptName: prompt.name,
     promptVersion: prompt.version,
+    systemPrompt: prompt.systemContent,
     input: generationInput
   });
   const normalized = normalizeScriptOutput(generation.output, payload.durationSeconds);
@@ -215,15 +218,18 @@ export async function regenerateVideoScript(scriptId: string): Promise<ScriptIte
   const prompt = await loadPrompt("script-generation");
   const provider = createAiProvider();
   const generationInput = buildScriptInput(product, null, current.durationSeconds, "regenerate");
+  const regenerationInput = {
+    ...generationInput,
+    scriptId: current.id,
+    previous_script: current.scriptText,
+    regenerate_goal: "Create a fresh original version for the same product and duration."
+  };
   const generation = await provider.generate({
     type: "script_generation",
     promptName: prompt.name,
     promptVersion: prompt.version,
-    input: {
-      ...generationInput,
-      previous_script: current.scriptText,
-      regenerate_goal: "Create a fresh original version for the same product and duration."
-    }
+    systemPrompt: prompt.systemContent,
+    input: regenerationInput
   });
   const normalized = normalizeScriptOutput(generation.output, current.durationSeconds);
 
@@ -231,7 +237,7 @@ export async function regenerateVideoScript(scriptId: string): Promise<ScriptIte
     updateDatabaseScriptWithNewVersion({
       current,
       normalized,
-      generationInput,
+      generationInput: regenerationInput,
       generationOutput: generation.output,
       generationUsage: generation.usage,
       model: generation.model,
@@ -272,6 +278,7 @@ export async function rewriteVideoScript(scriptId: string, input: ScriptRewriteI
     type: "rewrite_generation",
     promptName: prompt.name,
     promptVersion: prompt.version,
+    systemPrompt: prompt.systemContent,
     input: generationInput
   });
   const rewriteOutput = normalizeRewriteOutput(generation.output);
@@ -405,10 +412,16 @@ async function persistDatabaseScript(input: {
         })
       }
     });
-    return created;
+    return { created, generationRunId: generationRun.id };
   });
 
-  const [hydrated] = await hydrateDatabaseScripts([script]);
+  await persistGenerationSourceTraces(script.generationRunId, input.generationInput, [
+    { sourceType: "product", sourceId: input.product.id, relation: "uses_product" },
+    ...(input.angle ? [{ sourceType: "content_angle", sourceId: input.angle.id, relation: "uses_angle" }] : []),
+    ...(input.promptVersionId ? [{ sourceType: "prompt_version", sourceId: input.promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
+
+  const [hydrated] = await hydrateDatabaseScripts([script.created]);
   if (!hydrated) {
     throw new ScriptNotFoundError("脚本写入后读取失败");
   }
@@ -436,7 +449,7 @@ async function updateDatabaseScriptWithNewVersion(input: {
   const context = await requireCurrentAuthContext().catch(() => null);
   const promptVersionId = input.promptVersionId ?? (await ensurePromptVersionRecord(input.prompt));
   const nextVersionNo = await getNextDatabaseVersionNo(input.current.id);
-  await prisma.$transaction(async (tx) => {
+  const generationRunId = await prisma.$transaction(async (tx) => {
     const generationRun = await tx.generationRun.create({
       data: {
         userId: context?.user.id,
@@ -474,7 +487,12 @@ async function updateDatabaseScriptWithNewVersion(input: {
         })
       }
     });
+    return generationRun.id;
   });
+  await persistGenerationSourceTraces(generationRunId, input.generationInput, [
+    { sourceType: "script", sourceId: input.current.id, relation: "uses_script" },
+    ...(promptVersionId ? [{ sourceType: "prompt_version", sourceId: promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
   return (await getVideoScript(input.current.id)).script;
 }
 
@@ -547,6 +565,10 @@ async function persistDatabaseRewrite(input: {
     });
     return { generationRunId: generationRun.id, rewriteId: rewrite.id, rewriteCreatedAt: rewrite.createdAt };
   });
+  await persistGenerationSourceTraces(ids.generationRunId, input.generationInput, [
+    { sourceType: "script", sourceId: input.current.id, relation: "uses_script" },
+    ...(promptVersionId ? [{ sourceType: "prompt_version", sourceId: promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
   const script = (await getVideoScript(input.current.id)).script;
   return {
     script,
@@ -618,6 +640,7 @@ async function hydrateDatabaseScripts(scripts: VideoScript[]): Promise<VideoScri
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
   try {
@@ -626,6 +649,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof ScriptInputError || error instanceof ScriptNotFoundError || error instanceof ScriptPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForScripts.scriptDbWarningLogged) {
       console.warn("[scripts] Falling back to memory store because database access failed.", error);
       globalForScripts.scriptDbWarningLogged = true;

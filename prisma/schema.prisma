@@ -87,6 +87,24 @@ model ProductImage {
   @@map("product_images")
 }
 
+model ProductMedia {
+  id                     String   @id @default(cuid())
+  productId              String   @map("product_id")
+  fileUrl                String   @map("file_url")
+  fileName               String?  @map("file_name")
+  mimeType               String   @map("mime_type")
+  mediaType              String   @map("media_type")
+  width                  Int?
+  height                 Int?
+  durationSeconds        Float?   @map("duration_seconds")
+  source                 String   @default("user_upload")
+  authorizationConfirmed Boolean  @default(false) @map("authorization_confirmed")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  @@index([productId, mediaType])
+  @@map("product_media")
+}
+
 model ProductSellingPoint {
   id          String   @id @default(cuid())
   productId   String   @map("product_id")
@@ -401,15 +419,15 @@ model ModelUsageLog {
 }
 
 model JobRun {
-  id         String    @id @default(cuid())
-  type       String
-  status     String    @default("queued")
-  payloadJson Json     @default("{}") @map("payload_json")
-  resultJson  Json?    @map("result_json")
-  error      String?
-  startedAt  DateTime? @map("started_at")
-  finishedAt DateTime? @map("finished_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  id          String    @id @default(cuid())
+  type        String
+  status      String    @default("queued")
+  payloadJson Json      @default("{}") @map("payload_json")
+  resultJson  Json?     @map("result_json")
+  error       String?
+  startedAt   DateTime? @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
 
   @@map("job_runs")
 }
@@ -573,49 +591,52 @@ model PrivateDeploymentConfig {
 }
 
 model VideoGenerationJob {
-  id        String   @id @default(cuid())
-  scriptId  String   @map("script_id")
-  provider  String
-  status    String   @default("queued")
-  outputUrl String?  @map("output_url")
-  error     String?
-  createdAt DateTime @default(now()) @map("created_at")
+  id         String   @id @default(cuid())
+  scriptId   String   @map("script_id")
+  provider   String
+  configJson Json     @default("{}") @map("config_json")
+  status     String   @default("queued")
+  outputUrl  String?  @map("output_url")
+  error      String?
+  createdAt  DateTime @default(now()) @map("created_at")
 
   @@map("video_generation_jobs")
 }
 
 model DigitalHumanJob {
-  id        String   @id @default(cuid())
-  scriptId  String   @map("script_id")
-  provider  String
-  avatarId  String?  @map("avatar_id")
-  status    String   @default("queued")
-  outputUrl String?  @map("output_url")
-  error     String?
-  createdAt DateTime @default(now()) @map("created_at")
+  id         String   @id @default(cuid())
+  scriptId   String   @map("script_id")
+  provider   String
+  avatarId   String?  @map("avatar_id")
+  configJson Json     @default("{}") @map("config_json")
+  status     String   @default("queued")
+  outputUrl  String?  @map("output_url")
+  error      String?
+  createdAt  DateTime @default(now()) @map("created_at")
 
   @@map("digital_human_jobs")
 }
 
 model AutoEditingJob {
-  id        String   @id @default(cuid())
-  packageId String   @map("package_id")
-  provider  String
-  status    String   @default("queued")
-  outputUrl String?  @map("output_url")
-  error     String?
-  createdAt DateTime @default(now()) @map("created_at")
+  id         String   @id @default(cuid())
+  packageId  String   @map("package_id")
+  provider   String
+  configJson Json     @default("{}") @map("config_json")
+  status     String   @default("queued")
+  outputUrl  String?  @map("output_url")
+  error      String?
+  createdAt  DateTime @default(now()) @map("created_at")
 
   @@map("auto_editing_jobs")
 }
 
 model PlatformRewriteJob {
   id             String   @id @default(cuid())
-  scriptId        String   @map("script_id")
-  targetPlatform  String   @map("target_platform")
-  status          String   @default("queued")
-  resultJson      Json?    @map("result_json")
-  createdAt       DateTime @default(now()) @map("created_at")
+  scriptId       String   @map("script_id")
+  targetPlatform String   @map("target_platform")
+  status         String   @default("queued")
+  resultJson     Json?    @map("result_json")
+  createdAt      DateTime @default(now()) @map("created_at")
 
   @@map("platform_rewrite_jobs")
 }

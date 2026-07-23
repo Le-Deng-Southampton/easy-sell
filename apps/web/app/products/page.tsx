@@ -8,7 +8,7 @@ export default async function ProductsPage() {
   const productResult = await listProducts();
 
   return (
-    <ModulePage title="商品档案管理" description="维护商品名称、类目、价格、卖点、人群、场景和品牌语气，是所有 AI 生成任务的输入基础。">
+    <ModulePage title="我的商品" description="维护商品资料，上传商品图片和拥有授权的实拍视频。" status="创作准备">
       <ProductsClient
         initialProducts={productResult.products}
         initialDataSource={productResult.dataSource}

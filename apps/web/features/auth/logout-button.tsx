@@ -13,7 +13,7 @@ export function LogoutButton() {
   }
 
   return (
-    <Button variant="secondary" onClick={logout}>
+    <Button className="!px-2.5 !py-1.5 !text-xs" variant="ghost" onClick={logout}>
       退出
     </Button>
   );

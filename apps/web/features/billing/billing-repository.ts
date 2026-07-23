@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { Plan, Prisma, Subscription, UsageLedger } from "@prisma/client";
 import { prisma } from "@content-growth/database";
 import type {
@@ -11,6 +12,14 @@ import type {
 } from "@content-growth/types";
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { BILLING_ACTION_LABELS, buildQuotaBalances, canConsumeQuota, isBillingActionType, mergeQuotaConfig } from "./quota-policy";
+import {
+  FREE_PLAN_FEATURES,
+  FREE_PLAN_NAME,
+  FREE_PLAN_QUOTAS,
+  canSelectPlan,
+  getDefaultPlanName,
+  getProductEdition
+} from "./edition-policy";
 
 export type BillingDataSource = "database" | "memory";
 
@@ -67,6 +76,13 @@ const globalForBilling = globalThis as unknown as {
 
 const DEFAULT_PLAN_DEFINITIONS: Array<Omit<PlanRecord, "id" | "createdAt">> = [
   {
+    name: FREE_PLAN_NAME,
+    priceCents: 0,
+    quota: mergeQuotaConfig(FREE_PLAN_QUOTAS),
+    features: FREE_PLAN_FEATURES,
+    isActive: true
+  },
+  {
     name: "个人商家",
     priceCents: 19900,
     quota: mergeQuotaConfig({
@@ -112,7 +128,8 @@ const DEFAULT_PLAN_DEFINITIONS: Array<Omit<PlanRecord, "id" | "createdAt">> = [
     features: {
       teamSeats: "custom",
       privatePrompt: true,
-      privateDeployment: true
+      privateDeployment: true,
+      contactSales: true
     },
     isActive: true
   }
@@ -143,9 +160,11 @@ export async function changeCurrentSubscription(planId: string): Promise<Billing
   }
 
   const plans = getMemoryPlans();
-  if (!plans.some((plan) => plan.id === normalizedPlanId && plan.isActive)) {
+  const plan = plans.find((item) => item.id === normalizedPlanId && item.isActive);
+  if (!plan) {
     throw new BillingInputError("套餐不存在或已停用");
   }
+  assertPlanChangeAllowed(plan.name);
   getMemoryState().planIdByOrgId[context.organization.id] = normalizedPlanId;
   return {
     billing: getMemoryBillingOverview(context.organization.id, context.organization.name),
@@ -182,6 +201,7 @@ async function getDatabaseBillingOverview(orgId: string, orgName: string): Promi
     orderBy: { createdAt: "desc" }
   });
   return {
+    edition: getProductEdition(),
     organizationId: orgId,
     organizationName: orgName,
     currentPlan: mapDatabasePlan(plan),
@@ -198,6 +218,7 @@ async function changeDatabaseSubscription(orgId: string, orgName: string, planId
   if (!plan) {
     throw new BillingInputError("套餐不存在或已停用");
   }
+  assertPlanChangeAllowed(plan.name);
   await prisma.$transaction([
     prisma.subscription.updateMany({ where: { orgId, status: "active" }, data: { status: "cancelled" } }),
     prisma.subscription.create({ data: { orgId, planId: plan.id, status: "active", period: "monthly" } }),
@@ -287,7 +308,7 @@ async function ensureDatabaseSubscription(orgId: string, plans: Plan[]): Promise
 
   const organization = await prisma.organization.findUnique({ where: { id: orgId } });
   const organizationPlan = organization?.planId ? plans.find((plan) => plan.id === organization.planId) : null;
-  const fallbackPlan = organizationPlan ?? plans.find((plan) => plan.name === "团队套餐") ?? plans[0];
+  const fallbackPlan = organizationPlan ?? plans.find((plan) => plan.name === getDefaultPlanName()) ?? plans[0];
   if (!fallbackPlan) {
     throw new BillingInputError("没有可用套餐");
   }
@@ -305,11 +326,12 @@ async function ensureDatabaseSubscription(orgId: string, plans: Plan[]): Promise
 
 function getMemoryBillingOverview(orgId: string, orgName: string): BillingOverviewRecord {
   const plans = getMemoryPlans();
-  const planId = getMemoryState().planIdByOrgId[orgId] ?? plans.find((plan) => plan.name === "团队套餐")?.id ?? plans[0].id;
+  const planId = getMemoryState().planIdByOrgId[orgId] ?? plans.find((plan) => plan.name === getDefaultPlanName())?.id ?? plans[0].id;
   getMemoryState().planIdByOrgId[orgId] = planId;
   const currentPlan = plans.find((plan) => plan.id === planId) ?? plans[0];
   const usage = getMemoryState().usage.filter((row) => row.orgId === orgId && new Date(row.createdAt) >= startOfMonth());
   return {
+    edition: getProductEdition(),
     organizationId: orgId,
     organizationName: orgName,
     currentPlan,
@@ -362,6 +384,7 @@ function consumeMemoryQuota(
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -371,6 +394,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof BillingInputError || error instanceof BillingPermissionError || error instanceof BillingQuotaExceededError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForBilling.billingDbWarningLogged) {
       console.warn("[billing] Falling back to memory store because database access failed.", error);
       globalForBilling.billingDbWarningLogged = true;
@@ -392,6 +416,12 @@ async function requireBillingManagePermission() {
 
 function quotaExceeded(actionType: BillingActionType, limit: number, used: number, remaining: number): BillingQuotaExceededError {
   return new BillingQuotaExceededError(`${BILLING_ACTION_LABELS[actionType]}额度不足`, actionType, limit, used, remaining);
+}
+
+function assertPlanChangeAllowed(planName: string): void {
+  if (!canSelectPlan(planName)) {
+    throw new BillingPermissionError("免费版保留完整功能入口，但不能直接切换到付费套餐；请在正式云端版本中完成升级。");
+  }
 }
 
 function mapDatabasePlan(plan: Plan): PlanRecord {

@@ -1,5 +1,11 @@
 node_modules
 .next
+.next-build
+.open-next
+.wrangler
+.playwright-cli
+.tools/ffmpeg
+output/playwright
 dist
 build
 .turbo

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import { AuthInputError, registerAccount } from "@/features/auth/auth-repository";
 import { AUTH_COOKIE_NAME, createSessionCookieValue, SESSION_MAX_AGE_SECONDS } from "@/features/auth/session";
 
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
 }
 
 function authErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof AuthInputError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

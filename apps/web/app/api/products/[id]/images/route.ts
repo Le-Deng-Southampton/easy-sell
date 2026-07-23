@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   getProduct,
   ProductInputError,
@@ -44,6 +45,8 @@ export async function POST(request: Request, context: ProductImageRouteContext) 
 }
 
 function productImageErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof ProductInputError || error instanceof ProductNotFoundError || error instanceof ProductPermissionError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

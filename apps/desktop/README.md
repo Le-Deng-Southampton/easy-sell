@@ -1,6 +1,6 @@
 # Electron Desktop Client
 
-The desktop client is a secure Electron shell for the Web SaaS app. It does not store AI keys, payment secrets, database credentials, or run core generation tasks locally.
+The desktop client securely embeds the same Web product, including the inline reference-video import flow. It does not use or install a browser extension, and it does not store AI keys, payment secrets, or database credentials locally.
 
 ## Development
 
@@ -34,7 +34,7 @@ pnpm --filter @content-growth/desktop package:win
 
 Outputs:
 
-- `apps/desktop/dist/win-unpacked/AI 短视频内容增长平台.exe`
-- `apps/desktop/dist/AI 短视频内容增长平台 Setup 0.1.0.exe`
+- `apps/desktop/dist/win-unpacked/易捷售短视频获客助手.exe`
+- `apps/desktop/dist/易捷售短视频获客助手 Setup 0.1.0.exe`
 
 The current local build is unsigned. Production signing should be added with a Windows code-signing certificate before public distribution.

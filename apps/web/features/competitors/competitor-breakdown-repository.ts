@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { AnalysisRun, Prisma } from "@prisma/client";
 import { createAiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
@@ -7,6 +8,7 @@ import type { CompetitorBreakdownRecord, CompetitorReferenceRecord } from "@cont
 import { ensurePromptVersionRecord } from "@/features/admin/prompt-admin-repository";
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
+import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 import {
   CompetitorPermissionError,
   getCompetitorReference,
@@ -61,6 +63,7 @@ export async function generateCompetitorBreakdown(referenceId: string): Promise<
     type: "competitor_breakdown",
     promptName: prompt.name,
     promptVersion: prompt.version,
+    systemPrompt: prompt.systemContent,
     input
   });
   const normalized = normalizeCompetitorBreakdownOutput(generation.output);
@@ -149,10 +152,15 @@ async function persistDatabaseBreakdown(input: {
         generationRunId: generationRun.id
       }
     });
-    return analysisRun.id;
+    return { analysisRunId: analysisRun.id, generationRunId: generationRun.id };
   });
 
-  const run = await prisma.analysisRun.findUnique({ where: { id: runId } });
+  await persistGenerationSourceTraces(runId.generationRunId, input.input, [
+    { sourceType: "competitor_reference", sourceId: input.reference.id, relation: "uses_reference" },
+    ...(promptVersionId ? [{ sourceType: "prompt_version", sourceId: promptVersionId, relation: "uses_prompt" }] : [])
+  ]);
+
+  const run = await prisma.analysisRun.findUnique({ where: { id: runId.analysisRunId } });
   if (!run) {
     return buildRecordFromOutput(input.reference, `breakdown_${randomUUID()}`, null, input.model, input.output, new Date());
   }
@@ -166,6 +174,7 @@ async function hydrateDatabaseBreakdown(reference: CompetitorReferenceRecord, ru
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -175,6 +184,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof CompetitorPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForCompetitorBreakdowns.competitorBreakdownDbWarningLogged) {
       console.warn("[competitors] Falling back to memory store because competitor breakdown persistence failed.", error);
       globalForCompetitorBreakdowns.competitorBreakdownDbWarningLogged = true;

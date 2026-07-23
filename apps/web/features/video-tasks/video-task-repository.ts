@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { AutoEditingJob, DigitalHumanJob, VideoGenerationJob } from "@prisma/client";
 import { createVideoProvider } from "@content-growth/video";
 import { prisma } from "@content-growth/database";
@@ -64,22 +65,32 @@ export async function listVideoTasks(): Promise<VideoTaskListResult> {
 
 export async function createVideoTask(input: VideoTaskInput): Promise<VideoTaskItemResult> {
   await requireGenerationWritePermission();
-  const normalized = normalizeVideoTaskInput(input);
+  let normalized: ReturnType<typeof normalizeVideoTaskInput>;
+  try {
+    normalized = normalizeVideoTaskInput(input);
+  } catch (error) {
+    throw new VideoTaskInputError(error instanceof Error ? error.message : "Invalid video task input.");
+  }
   if (normalized.scriptId) {
     await getVideoScript(normalized.scriptId);
   }
   if (normalized.packageId) {
     await getAssetPackage(normalized.packageId);
   }
+  let provider: ReturnType<typeof createVideoProvider>;
+  try {
+    provider = createVideoProvider(normalized.provider);
+  } catch (error) {
+    throw new VideoTaskInputError(error instanceof Error ? error.message : "Unsupported video provider.");
+  }
   await consumeQuota(normalized.type, { refId: normalized.scriptId ?? normalized.packageId });
-
-  const provider = createVideoProvider();
   const result = await provider.submit({
     type: normalized.type,
     input: {
       scriptId: normalized.scriptId,
       packageId: normalized.packageId,
-      avatarId: normalized.avatarId
+      avatarId: normalized.avatarId,
+      configuration: normalized.configuration
     }
   });
 
@@ -89,6 +100,7 @@ export async function createVideoTask(input: VideoTaskInput): Promise<VideoTaskI
       scriptId: normalized.scriptId,
       packageId: normalized.packageId,
       avatarId: normalized.avatarId,
+      configuration: normalized.configuration,
       provider: result.provider,
       status: result.status,
       outputUrl: result.outputUrl ?? null,
@@ -105,9 +117,57 @@ export async function createVideoTask(input: VideoTaskInput): Promise<VideoTaskI
     scriptId: normalized.scriptId,
     packageId: normalized.packageId,
     provider: result.provider,
+    configuration: normalized.configuration,
     status: result.status,
     outputUrl: result.outputUrl ?? null,
     error: result.errorMessage ?? null,
+    createdAt: new Date()
+  });
+  getMemoryState().tasks = [task, ...getMemoryState().tasks];
+  return { task, dataSource: "memory", warning: MEMORY_WARNING };
+}
+
+export async function recordCompletedLocalVideoTask(input: {
+  scriptId: string;
+  outputUrl: string;
+}): Promise<VideoTaskItemResult> {
+  await requireGenerationWritePermission();
+  await getVideoScript(input.scriptId);
+  await consumeQuota("video_generation", { refId: input.scriptId });
+  const configuration: VideoTaskRecord["configuration"] = {
+    aspectRatio: "9:16",
+    captions: true,
+    language: "zh-CN",
+    qualityMode: "quality",
+    approvalConfirmed: true
+  };
+  const databaseResult = await tryDatabase(() =>
+    persistDatabaseVideoTask({
+      type: "video_generation",
+      scriptId: input.scriptId,
+      packageId: null,
+      avatarId: null,
+      configuration,
+      provider: "local-ffmpeg",
+      status: "succeeded",
+      outputUrl: input.outputUrl,
+      error: null
+    })
+  );
+  if (databaseResult) {
+    return { task: databaseResult, dataSource: "database" };
+  }
+
+  const task = buildVideoTaskRecord({
+    id: `video_task_${randomUUID()}`,
+    type: "video_generation",
+    scriptId: input.scriptId,
+    packageId: null,
+    provider: "local-ffmpeg",
+    configuration,
+    status: "succeeded",
+    outputUrl: input.outputUrl,
+    error: null,
     createdAt: new Date()
   });
   getMemoryState().tasks = [task, ...getMemoryState().tasks];
@@ -135,6 +195,7 @@ async function persistDatabaseVideoTask(input: {
   scriptId: string | null;
   packageId: string | null;
   avatarId: string | null;
+  configuration: VideoTaskRecord["configuration"];
   provider: string;
   status: VideoTaskRecord["status"];
   outputUrl: string | null;
@@ -149,6 +210,7 @@ async function persistDatabaseVideoTask(input: {
         data: {
           packageId: input.packageId,
           provider: input.provider,
+          configJson: { ...input.configuration },
           status: input.status,
           outputUrl: input.outputUrl,
           error: input.error
@@ -166,6 +228,7 @@ async function persistDatabaseVideoTask(input: {
           scriptId: input.scriptId,
           provider: input.provider,
           avatarId: input.avatarId,
+          configJson: { ...input.configuration },
           status: input.status,
           outputUrl: input.outputUrl,
           error: input.error
@@ -178,6 +241,7 @@ async function persistDatabaseVideoTask(input: {
       data: {
         scriptId: input.scriptId,
         provider: input.provider,
+        configJson: { ...input.configuration },
         status: input.status,
         outputUrl: input.outputUrl,
         error: input.error
@@ -193,6 +257,7 @@ function mapVideoGenerationJob(job: VideoGenerationJob): VideoTaskRecord {
     scriptId: job.scriptId,
     packageId: null,
     provider: job.provider,
+    configuration: job.configJson,
     status: normalizeStatus(job.status),
     outputUrl: job.outputUrl,
     error: job.error,
@@ -207,6 +272,7 @@ function mapDigitalHumanJob(job: DigitalHumanJob): VideoTaskRecord {
     scriptId: job.scriptId,
     packageId: null,
     provider: job.provider,
+    configuration: job.configJson,
     status: normalizeStatus(job.status),
     outputUrl: job.outputUrl,
     error: job.error,
@@ -221,6 +287,7 @@ function mapAutoEditingJob(job: AutoEditingJob): VideoTaskRecord {
     scriptId: null,
     packageId: job.packageId,
     provider: job.provider,
+    configuration: job.configJson,
     status: normalizeStatus(job.status),
     outputUrl: job.outputUrl,
     error: job.error,
@@ -250,6 +317,7 @@ async function requireGenerationWritePermission(): Promise<void> {
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
   try {
@@ -258,6 +326,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof VideoTaskInputError || error instanceof VideoTaskPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForVideoTasks.videoTaskDbWarningLogged) {
       console.warn("[video-tasks] Falling back to memory store because database access failed.", error);
       globalForVideoTasks.videoTaskDbWarningLogged = true;

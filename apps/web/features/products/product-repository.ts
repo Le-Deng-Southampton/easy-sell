@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { Prisma, Product, ProductAudience, ProductImage, ProductScenario, ProductSellingPoint } from "@prisma/client";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
+import type { Prisma, Product, ProductAudience, ProductImage, ProductMedia, ProductScenario, ProductSellingPoint } from "@prisma/client";
 import { prisma } from "@content-growth/database";
 import { createStorageAdapter } from "@content-growth/storage";
 import type {
   ProductAudienceInput,
   ProductDetail,
   ProductImageRecord,
+  ProductMediaKind,
+  ProductMediaRecord,
   ProductMutationInput,
   ProductScenarioInput,
   ProductSellingPointInput,
@@ -35,6 +38,13 @@ export interface ProductImageResult {
   warning?: string;
 }
 
+export interface ProductMediaResult {
+  media: ProductMediaRecord;
+  product: ProductDetail;
+  dataSource: ProductDataSource;
+  warning?: string;
+}
+
 export class ProductInputError extends Error {
   status = 400;
 }
@@ -55,7 +65,9 @@ export class ProductPermissionError extends Error {
 const MEMORY_WARNING = "数据库不可用，当前使用内存演示数据；重启开发服务后新增内容会丢失。";
 const DEMO_USER_EMAIL = "demo@example.com";
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const ALLOWED_VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 
 type ProductMemoryState = {
   products: ProductDetail[];
@@ -111,6 +123,7 @@ export async function createProduct(input: ProductMutationInput): Promise<Produc
     price: payload.price ?? "",
     brandTone: payload.brandTone ?? "",
     images: [],
+    media: [],
     audience: formatAudienceSummary(payload.audiences),
     scenario: formatScenarioSummary(payload.scenarios),
     status: payload.status ?? "ready",
@@ -209,7 +222,10 @@ export async function deleteProduct(id: string): Promise<{ deleted: true; dataSo
     throw new ProductNotFoundError("商品不存在");
   }
 
-  await Promise.all(state.products[index].images.map((image) => deleteStoredImage(image.fileUrl)));
+  await Promise.all([
+    ...state.products[index].images.map((image) => deleteStoredFile(image.fileUrl)),
+    ...state.products[index].media.map((media) => deleteStoredFile(media.fileUrl))
+  ]);
   state.products.splice(index, 1);
   return { deleted: true, dataSource: "memory", warning: MEMORY_WARNING };
 }
@@ -273,7 +289,7 @@ export async function deleteProductImage(
     throw new ProductNotFoundError("商品图片不存在");
   }
 
-  await deleteStoredImage(image.fileUrl);
+  await deleteStoredFile(image.fileUrl);
   const remainingImages = product.images.filter((item) => item.id !== imageId);
   product.images = ensurePrimaryImage(remainingImages);
   product.updatedAt = new Date().toISOString();
@@ -281,8 +297,83 @@ export async function deleteProductImage(
   return { deleted: true, product, dataSource: "memory", warning: MEMORY_WARNING };
 }
 
+export async function uploadProductMedia(
+  productId: string,
+  file: File,
+  metadata: {
+    width?: unknown;
+    height?: unknown;
+    durationSeconds?: unknown;
+    authorizationConfirmed?: unknown;
+  }
+): Promise<ProductMediaResult> {
+  await requireProductPermission("products:write");
+  assertId(productId);
+  const mediaInput = await validateMediaFile(file, metadata);
+
+  const databaseResult = await tryDatabase(() => uploadDatabaseProductMedia(productId, mediaInput));
+  if (databaseResult) {
+    return { ...databaseResult, dataSource: "database" };
+  }
+
+  const product = getMemoryState().products.find((item) => item.id === productId);
+  if (!product) {
+    throw new ProductNotFoundError("商品不存在");
+  }
+
+  const key = buildProductMediaKey("memory", productId, mediaInput.mediaType, mediaInput.fileName);
+  const stored = await createStorageAdapter().put(key, mediaInput.buffer);
+  const media: ProductMediaRecord = {
+    id: `media_${randomUUID()}`,
+    fileUrl: stored.url,
+    fileName: mediaInput.fileName,
+    mimeType: mediaInput.mimeType,
+    mediaType: mediaInput.mediaType,
+    width: mediaInput.width,
+    height: mediaInput.height,
+    durationSeconds: mediaInput.durationSeconds,
+    source: "user_upload",
+    authorizationConfirmed: true,
+    createdAt: new Date().toISOString()
+  };
+  product.media = [...product.media, media];
+  product.updatedAt = new Date().toISOString();
+  return { media, product, dataSource: "memory", warning: MEMORY_WARNING };
+}
+
+export async function deleteProductMedia(
+  productId: string,
+  mediaId: string
+): Promise<{ deleted: true; product: ProductDetail; dataSource: ProductDataSource; warning?: string }> {
+  await requireProductPermission("products:write");
+  assertId(productId);
+  assertId(mediaId);
+
+  const databaseResult = await tryDatabase(async () => {
+    const product = await deleteDatabaseProductMedia(productId, mediaId);
+    return { deleted: true as const, product, dataSource: "database" as const };
+  });
+  if (databaseResult) {
+    return databaseResult;
+  }
+
+  const product = getMemoryState().products.find((item) => item.id === productId);
+  if (!product) {
+    throw new ProductNotFoundError("商品不存在");
+  }
+  const media = product.media.find((item) => item.id === mediaId);
+  if (!media) {
+    throw new ProductNotFoundError("商品素材不存在");
+  }
+  await deleteStoredFile(media.fileUrl);
+  product.media = product.media.filter((item) => item.id !== mediaId);
+  product.updatedAt = new Date().toISOString();
+  return { deleted: true, product, dataSource: "memory", warning: MEMORY_WARNING };
+}
+
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -293,6 +384,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
       throw error;
     }
 
+    assertMemoryFallbackAllowed(error);
     if (!globalForProducts.productDbWarningLogged) {
       console.warn("[products] Falling back to memory store because database access failed.", error);
       globalForProducts.productDbWarningLogged = true;
@@ -370,6 +462,7 @@ async function updateDatabaseProduct(id: string, input: ProductMutationInput): P
 async function deleteDatabaseProduct(id: string): Promise<void> {
   const orgId = await resolveActiveOrganizationId();
   const images = await prisma.productImage.findMany({ where: { productId: id } });
+  const media = await prisma.productMedia.findMany({ where: { productId: id } });
   const exportFileUrls: string[] = [];
   await prisma.$transaction(async (tx) => {
     const existing = await tx.product.findFirst({ where: { id, orgId } });
@@ -378,6 +471,7 @@ async function deleteDatabaseProduct(id: string): Promise<void> {
     }
 
     await tx.productImage.deleteMany({ where: { productId: id } });
+    await tx.productMedia.deleteMany({ where: { productId: id } });
     const competitorReferences = await tx.competitorReference.findMany({ where: { productId: id } });
     const competitorReferenceIds = competitorReferences.map((reference) => reference.id);
     if (competitorReferenceIds.length > 0) {
@@ -410,7 +504,11 @@ async function deleteDatabaseProduct(id: string): Promise<void> {
     await tx.productScenario.deleteMany({ where: { productId: id } });
     await tx.product.delete({ where: { id } });
   });
-  await Promise.all([...images.map((image) => deleteStoredImage(image.fileUrl)), ...exportFileUrls.map((fileUrl) => deleteStoredImage(fileUrl))]);
+  await Promise.all([
+    ...images.map((image) => deleteStoredFile(image.fileUrl)),
+    ...media.map((item) => deleteStoredFile(item.fileUrl)),
+    ...exportFileUrls.map((fileUrl) => deleteStoredFile(fileUrl))
+  ]);
 }
 
 async function uploadDatabaseProductImage(
@@ -461,7 +559,7 @@ async function deleteDatabaseProductImage(productId: string, imageId: string): P
   }
 
   await prisma.productImage.delete({ where: { id: imageId } });
-  await deleteStoredImage(image.fileUrl);
+  await deleteStoredFile(image.fileUrl);
 
   const remainingImages = await prisma.productImage.findMany({
     where: { productId },
@@ -474,6 +572,49 @@ async function deleteDatabaseProductImage(productId: string, imageId: string): P
     });
   }
 
+  return getDatabaseProduct(productId);
+}
+
+async function uploadDatabaseProductMedia(
+  productId: string,
+  mediaInput: ValidatedMediaFile
+): Promise<Omit<ProductMediaResult, "dataSource" | "warning">> {
+  const orgId = await resolveActiveOrganizationId();
+  const existing = await prisma.product.findFirst({ where: { id: productId, orgId } });
+  if (!existing) {
+    throw new ProductNotFoundError("商品不存在");
+  }
+  const key = buildProductMediaKey(orgId, productId, mediaInput.mediaType, mediaInput.fileName);
+  const stored = await createStorageAdapter().put(key, mediaInput.buffer);
+  const media = await prisma.productMedia.create({
+    data: {
+      productId,
+      fileUrl: stored.url,
+      fileName: mediaInput.fileName,
+      mimeType: mediaInput.mimeType,
+      mediaType: mediaInput.mediaType,
+      width: mediaInput.width,
+      height: mediaInput.height,
+      durationSeconds: mediaInput.durationSeconds,
+      source: "user_upload",
+      authorizationConfirmed: true
+    }
+  });
+  return { media: mapDatabaseMedia(media), product: await getDatabaseProduct(productId) };
+}
+
+async function deleteDatabaseProductMedia(productId: string, mediaId: string): Promise<ProductDetail> {
+  const orgId = await resolveActiveOrganizationId();
+  const product = await prisma.product.findFirst({ where: { id: productId, orgId } });
+  if (!product) {
+    throw new ProductNotFoundError("商品不存在");
+  }
+  const media = await prisma.productMedia.findFirst({ where: { id: mediaId, productId } });
+  if (!media) {
+    throw new ProductNotFoundError("商品素材不存在");
+  }
+  await prisma.productMedia.delete({ where: { id: mediaId } });
+  await deleteStoredFile(media.fileUrl);
   return getDatabaseProduct(productId);
 }
 
@@ -528,10 +669,14 @@ async function hydrateProductDetails(products: Product[]): Promise<ProductDetail
   }
 
   const productIds = products.map((product) => product.id);
-  const [images, sellingPoints, audiences, scenarios] = await Promise.all([
+  const [images, media, sellingPoints, audiences, scenarios] = await Promise.all([
     prisma.productImage.findMany({
       where: { productId: { in: productIds } },
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }]
+    }),
+    prisma.productMedia.findMany({
+      where: { productId: { in: productIds } },
+      orderBy: { createdAt: "asc" }
     }),
     prisma.productSellingPoint.findMany({
       where: { productId: { in: productIds } },
@@ -551,6 +696,7 @@ async function hydrateProductDetails(products: Product[]): Promise<ProductDetail
     mapDatabaseProduct(
       product,
       images.filter((image) => image.productId === product.id),
+      media.filter((item) => item.productId === product.id),
       sellingPoints.filter((point) => point.productId === product.id),
       audiences.filter((audience) => audience.productId === product.id),
       scenarios.filter((scenario) => scenario.productId === product.id)
@@ -618,6 +764,16 @@ type ValidatedImageFile = {
   mimeType: string;
 };
 
+type ValidatedMediaFile = {
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  mediaType: ProductMediaKind;
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+};
+
 async function validateImageFile(file: File): Promise<ValidatedImageFile> {
   if (!file || typeof file.arrayBuffer !== "function") {
     throw new ProductInputError("请上传商品图片文件");
@@ -641,6 +797,51 @@ async function validateImageFile(file: File): Promise<ValidatedImageFile> {
 
 function buildProductImageKey(orgId: string, productId: string, fileName: string): string {
   return `organizations/${sanitizePathSegment(orgId)}/products/${sanitizePathSegment(productId)}/images/${randomUUID()}-${fileName}`;
+}
+
+function buildProductMediaKey(orgId: string, productId: string, mediaType: ProductMediaKind, fileName: string): string {
+  return `organizations/${sanitizePathSegment(orgId)}/products/${sanitizePathSegment(productId)}/media/${mediaType}/${randomUUID()}-${fileName}`;
+}
+
+async function validateMediaFile(
+  file: File,
+  metadata: {
+    width?: unknown;
+    height?: unknown;
+    durationSeconds?: unknown;
+    authorizationConfirmed?: unknown;
+  }
+): Promise<ValidatedMediaFile> {
+  if (!file || typeof file.arrayBuffer !== "function") {
+    throw new ProductInputError("请上传商品素材文件");
+  }
+  const mediaType: ProductMediaKind | null = ALLOWED_IMAGE_TYPES.has(file.type)
+    ? "image"
+    : ALLOWED_VIDEO_TYPES.has(file.type)
+      ? "video"
+      : null;
+  if (!mediaType) {
+    throw new ProductInputError("仅支持 JPG、PNG、WebP、GIF、MP4、WebM 或 MOV 素材");
+  }
+  const maxBytes = mediaType === "image" ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  if (file.size <= 0) {
+    throw new ProductInputError("素材文件不能为空");
+  }
+  if (file.size > maxBytes) {
+    throw new ProductInputError(mediaType === "image" ? "图片大小不能超过 8MB" : "视频大小不能超过 200MB");
+  }
+  if (metadata.authorizationConfirmed !== true && metadata.authorizationConfirmed !== "true") {
+    throw new ProductInputError("请先确认拥有该素材的使用权");
+  }
+  return {
+    buffer: Buffer.from(await file.arrayBuffer()),
+    fileName: sanitizeFileName(file.name, file.type),
+    mimeType: file.type,
+    mediaType,
+    width: normalizePositiveInteger(metadata.width),
+    height: normalizePositiveInteger(metadata.height),
+    durationSeconds: normalizePositiveNumber(metadata.durationSeconds)
+  };
 }
 
 function sanitizeFileName(fileName: string, mimeType: string): string {
@@ -670,6 +871,12 @@ function extensionFromMimeType(mimeType: string): string {
       return ".webp";
     case "image/gif":
       return ".gif";
+    case "video/mp4":
+      return ".mp4";
+    case "video/webm":
+      return ".webm";
+    case "video/quicktime":
+      return ".mov";
     default:
       return ".img";
   }
@@ -686,6 +893,22 @@ function mapDatabaseImage(image: ProductImage): ProductImageRecord {
   };
 }
 
+function mapDatabaseMedia(media: ProductMedia): ProductMediaRecord {
+  return {
+    id: media.id,
+    fileUrl: media.fileUrl,
+    fileName: media.fileName ?? "product-media",
+    mimeType: media.mimeType,
+    mediaType: media.mediaType === "video" ? "video" : "image",
+    width: media.width,
+    height: media.height,
+    durationSeconds: media.durationSeconds,
+    source: media.source === "ai_generated" ? "ai_generated" : "user_upload",
+    authorizationConfirmed: media.authorizationConfirmed,
+    createdAt: media.createdAt.toISOString()
+  };
+}
+
 function ensurePrimaryImage(images: ProductImageRecord[]): ProductImageRecord[] {
   if (images.length === 0) {
     return [];
@@ -696,7 +919,7 @@ function ensurePrimaryImage(images: ProductImageRecord[]): ProductImageRecord[] 
   return images.map((image, index) => ({ ...image, isPrimary: index === 0 }));
 }
 
-async function deleteStoredImage(fileUrl: string): Promise<void> {
+async function deleteStoredFile(fileUrl: string): Promise<void> {
   const key = fileUrl.startsWith("/uploads/") ? fileUrl.slice("/uploads/".length) : "";
   if (!key) {
     return;
@@ -837,6 +1060,7 @@ function assertId(id: string): void {
 function mapDatabaseProduct(
   product: Product,
   images: ProductImage[],
+  media: ProductMedia[],
   sellingPoints: ProductSellingPoint[],
   audiences: ProductAudience[],
   scenarios: ProductScenario[]
@@ -859,6 +1083,7 @@ function mapDatabaseProduct(
     price: product.price ?? "",
     brandTone: product.brandTone ?? "",
     images: images.map(mapDatabaseImage),
+    media: media.map(mapDatabaseMedia),
     audience: formatAudienceRecordSummary(audienceRecords),
     scenario: formatScenarioRecordSummary(scenarioRecords),
     status: normalizeStatus(product.status) ?? "draft",
@@ -882,6 +1107,7 @@ function getMemoryState(): ProductMemoryState {
         ...product,
         brandTone: "专业、克制、可信",
         images: [],
+        media: [],
         sellingPoints: [
           {
             id: `${product.id}_sp_1`,
@@ -911,7 +1137,8 @@ function getMemoryState(): ProductMemoryState {
 
   globalForProducts.productMemoryState.products = globalForProducts.productMemoryState.products.map((product) => ({
     ...product,
-    images: product.images ?? []
+    images: product.images ?? [],
+    media: product.media ?? []
   }));
 
   return globalForProducts.productMemoryState;
@@ -935,4 +1162,14 @@ function formatScenarioRecordSummary(scenarios: Array<{ name: string }>): string
 
 function sortByUpdatedAtDesc(left: ProductDetail, right: ProductDetail): number {
   return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
+}
+
+function normalizePositiveInteger(value: unknown): number | null {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.round(number) : null;
+}
+
+function normalizePositiveNumber(value: unknown): number | null {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.round(number * 1000) / 1000 : null;
 }

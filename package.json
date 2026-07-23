@@ -5,12 +5,16 @@
   "description": "AI short-video content growth platform: Web SaaS core, Electron client, worker, Prisma schema, prompts and commercial delivery docs.",
   "scripts": {
     "dev": "corepack pnpm --filter @content-growth/web dev",
+    "dev:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1",
+    "dev:free": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Edition free",
     "dev:web": "corepack pnpm --filter @content-growth/web dev",
     "dev:worker": "corepack pnpm --filter @content-growth/worker dev",
     "dev:desktop": "corepack pnpm --filter @content-growth/desktop dev",
     "build": "corepack pnpm --filter @content-growth/web build && corepack pnpm --filter @content-growth/worker build && corepack pnpm --filter @content-growth/desktop build",
+    "build:sites": "corepack pnpm --filter @content-growth/web build:sites",
     "lint": "corepack pnpm typecheck",
     "typecheck": "corepack pnpm -r typecheck",
+    "test": "tsx --tsconfig apps/web/tsconfig.json --test packages/ai/src/index.test.ts packages/prompts/src/index.test.ts packages/governance/src/index.test.ts apps/web/features/**/*.test.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts"

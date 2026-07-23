@@ -6,23 +6,28 @@
   "scripts": {
     "dev": "next dev --webpack -p 3000",
     "build": "next build --webpack",
+    "build:sites": "node ../../scripts/build-sites-open-next.mjs build",
     "start": "next start -p 3000",
     "lint": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@content-growth/ai": "workspace:*",
     "@content-growth/compliance": "workspace:*",
     "@content-growth/database": "workspace:*",
+    "@content-growth/governance": "workspace:*",
     "@content-growth/prompts": "workspace:*",
     "@content-growth/storage": "workspace:*",
     "@content-growth/types": "workspace:*",
     "@content-growth/ui": "workspace:*",
     "@content-growth/utils": "workspace:*",
     "@content-growth/video": "workspace:*",
+    "@swc/helpers": "0.5.15",
     "next": "^16.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "styled-jsx": "5.1.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { ComplianceFinding as DbComplianceFinding, SimilarityCheck } from "@prisma/client";
 import { estimateSimilarity, runComplianceCheck } from "@content-growth/compliance";
 import { prisma } from "@content-growth/database";
@@ -136,6 +137,7 @@ async function persistDatabaseComplianceCheck(check: ScriptComplianceCheckRecord
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
   try {
@@ -144,6 +146,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof ScriptInputError || error instanceof ScriptNotFoundError || error instanceof ScriptPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForCompliance.complianceDbWarningLogged) {
       console.warn("[script-compliance] Falling back to memory store because database access failed.", error);
       globalForCompliance.complianceDbWarningLogged = true;

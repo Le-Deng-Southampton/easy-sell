@@ -15,17 +15,29 @@ async function main() {
 
   const plan = await prisma.plan.create({
     data: {
-      name: "商用演示套餐",
-      priceCents: 29900,
+      name: "免费套餐",
+      priceCents: 0,
       quotaJson: {
-        product_analysis: 100,
-        script_generation: 300,
-        package_export: 100
+        product_analysis: 5,
+        competitor_breakdown: 3,
+        script_generation: 10,
+        shot_plan_generation: 10,
+        compliance_check: 10,
+        package_export: 3,
+        rewrite_generation: 5,
+        batch_generation: 2,
+        platform_rewrite: 5,
+        video_generation: 2,
+        digital_human_generation: 1,
+        auto_editing: 2
       },
       featuresJson: {
-        batch_generation: true,
-        desktop_client: true,
-        video_provider: true
+        cloudAccess: true,
+        batchGeneration: true,
+        desktopClient: true,
+        videoProvider: true,
+        digitalHuman: true,
+        autoEditing: true
       }
     }
   });

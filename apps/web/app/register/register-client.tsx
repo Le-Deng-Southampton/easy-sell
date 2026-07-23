@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card } from "@content-growth/ui";
 
-export function RegisterClient() {
+export function RegisterClient({ freeEdition = false }: { freeEdition?: boolean }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -42,8 +42,15 @@ export function RegisterClient() {
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-md items-center">
       <Card className="w-full">
-        <h1 className="text-xl font-bold">注册组织空间</h1>
-        <p className="mt-2 text-sm text-slate-600">创建账号后会自动生成组织空间，并授予 Owner 权限。</p>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-xl font-bold">注册组织空间</h1>
+          {freeEdition ? <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">免费套餐</span> : null}
+        </div>
+        <p className="mt-2 text-sm text-slate-600">
+          {freeEdition
+            ? "创建账号即可获得永久免费套餐，使用与原版一致的内容流程和云端能力。"
+            : "创建账号后会自动生成组织空间，并授予 Owner 权限。"}
+        </p>
         <form className="mt-5 space-y-3" onSubmit={handleSubmit}>
           <input
             className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
@@ -72,7 +79,7 @@ export function RegisterClient() {
           />
           {error ? <div className="rounded-md bg-rose-50 p-3 text-sm text-rose-800">{error}</div> : null}
           <Button className="w-full" type="submit" disabled={isLoading}>
-            创建账号
+            {freeEdition ? "免费创建并进入云端" : "创建账号"}
           </Button>
         </form>
         <Link className="mt-4 block text-sm text-blue-700" href="/login">

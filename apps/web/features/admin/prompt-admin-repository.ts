@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { GenerationRun, ModelUsageLog, PromptTemplate, PromptVersion, User } from "@prisma/client";
 import { listPromptFiles, type PromptFile } from "@content-growth/prompts";
 import { prisma } from "@content-growth/database";
@@ -356,6 +357,7 @@ async function getFilePromptTemplateWithMemoryVersions(name: string): Promise<Pr
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -369,6 +371,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     ) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForPromptAdmin.promptAdminDbWarningLogged) {
       console.warn("[prompt-admin] Falling back because database access failed.", error);
       globalForPromptAdmin.promptAdminDbWarningLogged = true;

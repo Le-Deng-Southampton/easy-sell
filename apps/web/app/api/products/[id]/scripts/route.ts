@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseUnavailableResponse } from "@/app/api/database-error-response";
 import {
   generateVideoScript,
   listVideoScripts,
@@ -41,6 +42,8 @@ export async function POST(request: Request, context: ProductScriptsRouteContext
 }
 
 function scriptErrorResponse(error: unknown) {
+  const unavailable = databaseUnavailableResponse(error);
+  if (unavailable) return unavailable;
   if (error instanceof BillingInputError || error instanceof BillingPermissionError || error instanceof BillingQuotaExceededError) {
     return billingErrorResponse(error);
   }

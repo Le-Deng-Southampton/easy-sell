@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { PlatformRewriteJob, Prisma } from "@prisma/client";
 import { createAiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
@@ -13,6 +14,7 @@ import type {
 import { ensurePromptVersionRecord } from "@/features/admin/prompt-admin-repository";
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
+import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 import { getVideoScript } from "./script-repository";
 import { normalizePlatformRewriteInput, normalizePlatformRewriteOutput } from "./platform-rewrite-policy";
 
@@ -81,6 +83,7 @@ export async function createPlatformRewrite(scriptId: string, input: PlatformRew
     type: "platform_rewrite",
     promptName: prompt.name,
     promptVersion: prompt.version,
+    systemPrompt: prompt.systemContent,
     input: generationInput
   });
   const variants = normalizePlatformRewriteOutput(generation.output, normalizedInput.targetPlatforms);
@@ -120,6 +123,10 @@ export async function createPlatformRewrite(scriptId: string, input: PlatformRew
         })
       }
     });
+    await persistGenerationSourceTraces(generationRun.id, generationInput, [
+      { sourceType: "script", sourceId: script.id, relation: "uses_script" },
+      ...(promptVersionId ? [{ sourceType: "prompt_version", sourceId: promptVersionId, relation: "uses_prompt" }] : [])
+    ]);
     return mapDatabasePlatformRewrite(job);
   });
   if (databaseResult) {
@@ -209,6 +216,7 @@ async function requireGenerationWritePermission(): Promise<void> {
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
   try {
@@ -217,6 +225,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof PlatformRewriteInputError || error instanceof PlatformRewritePermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForPlatformRewrite.platformRewriteDbWarningLogged) {
       console.warn("[platform-rewrite] Falling back to memory store because database access failed.", error);
       globalForPlatformRewrite.platformRewriteDbWarningLogged = true;

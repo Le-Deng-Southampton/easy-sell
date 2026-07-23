@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { AssetPackage as DbAssetPackage, AssetPackageItem, ExportJob, Prisma } from "@prisma/client";
 import { prisma } from "@content-growth/database";
 import { createStorageAdapter } from "@content-growth/storage";
@@ -443,6 +444,7 @@ async function hydrateDatabasePackages(packages: DbAssetPackage[]): Promise<Asse
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -459,6 +461,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     ) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForPackages.packageDbWarningLogged) {
       console.warn("[packages] Falling back to memory store because database access failed.", error);
       globalForPackages.packageDbWarningLogged = true;

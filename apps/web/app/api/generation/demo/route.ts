@@ -8,6 +8,7 @@ export async function POST(request: Request) {
     type: body.type ?? "product_analysis",
     promptName: body.promptName ?? "product-analysis",
     promptVersion: "0.1.0",
+    systemPrompt: typeof body.systemPrompt === "string" ? body.systemPrompt : undefined,
     input: body.input ?? { productName: "茶树控油净痘精华液" }
   });
 

@@ -38,6 +38,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@phosphor-icons/react':
+        specifier: ^2.1.10
+        version: 2.1.10(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@content-growth/ai':
         specifier: workspace:*
         version: link:../../packages/ai
@@ -47,6 +50,9 @@ importers:
       '@content-growth/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@content-growth/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@content-growth/prompts':
         specifier: workspace:*
         version: link:../../packages/prompts
@@ -65,6 +71,9 @@ importers:
       '@content-growth/video':
         specifier: workspace:*
         version: link:../../packages/video
+      '@swc/helpers':
+        specifier: 0.5.15
+        version: 0.5.15
       next:
         specifier: ^16.0.0
         version: 16.2.9(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -74,6 +83,9 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.2.7(react@19.2.7)
+      styled-jsx:
+        specifier: 5.1.6
+        version: 5.1.6(react@19.2.7)
     devDependencies:
       '@tailwindcss/postcss':
         specifier: ^4.0.0
@@ -118,6 +130,9 @@ importers:
 
   packages/ai:
     dependencies:
+      '@content-growth/governance':
+        specifier: workspace:*
+        version: link:../governance
       '@content-growth/types':
         specifier: workspace:*
         version: link:../types
@@ -146,7 +161,20 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  packages/governance:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.0
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   packages/prompts:
+    dependencies:
+      '@content-growth/governance':
+        specifier: workspace:*
+        version: link:../governance
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
@@ -202,6 +230,12 @@ packages:
 
   7zip-bin@5.2.0:
     resolution: {integrity: sha512-ukTPVhqG4jNzMro2qA9HSCSSVJN3aN7tlb+hfqYCt3ER0yWroeA2VR38MNrOHLQ/cVj+DaIMad0kFCtWWowh/A==}
+
+  '@phosphor-icons/react@2.1.10':
+    resolution: {integrity: sha512-vt8Tvq8GLjheAZZYa+YG/pW7HDbov8El/MANW8pOAz4eGxrwhnbfrQZq0Cp4q8zBEu8NIhHdnr+r8thnfRSNYA==}
+    peerDependencies:
+      react: '>= 16.8'
+      react-dom: '>= 16.8'
 
   '@alloc/quick-lru@5.2.0':
     resolution: {integrity: sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw==}
@@ -2435,6 +2469,11 @@ packages:
 snapshots:
 
   7zip-bin@5.2.0: {}
+
+  '@phosphor-icons/react@2.1.10(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
+    dependencies:
+      react: 19.2.7
+      react-dom: 19.2.7(react@19.2.7)
 
   '@alloc/quick-lru@5.2.0': {}
 

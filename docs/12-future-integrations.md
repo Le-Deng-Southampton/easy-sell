@@ -13,6 +13,6 @@
 - 多平台改写：`platform_rewrite_jobs`
 - 企业私有 Prompt：`prompt_versions` + org scope
 - 私有商品知识库：`private_knowledge_bases`
-- 数据复盘推荐：`data_review_reports`
+- 数据复盘推荐：基础反馈闭环已通过 `data_review_reports` 接入批量生成；真实投放指标与自动推荐仍属后续集成
 
 所有集成必须受 Feature Flag、套餐和额度控制。

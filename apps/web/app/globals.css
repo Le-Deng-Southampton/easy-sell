@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light;
-  --background: #f5f7fb;
-  --foreground: #111827;
+  color-scheme: dark;
+  --background: #090b10;
+  --foreground: #f3f4f6;
 }
 
 * {
@@ -14,7 +14,9 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, "Microsoft YaHei", sans-serif;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 a {
@@ -27,4 +29,75 @@ input,
 textarea,
 select {
   font: inherit;
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  outline-color: #a78bfa;
+}
+
+::selection {
+  background: rgba(139, 92, 246, 0.35);
+  color: #ffffff;
+}
+
+/* The creation screen is dark-native. These scoped mappings keep the
+   existing lower-frequency pages readable inside the simplified shell. */
+.app-content .bg-white {
+  background-color: #151923;
+}
+
+.app-content .bg-slate-50 {
+  background-color: #11141c;
+}
+
+.app-content .bg-slate-100 {
+  background-color: #1a1f2b;
+}
+
+.app-content .border-slate-200 {
+  border-color: #292f3c;
+}
+
+.app-content .border-slate-300 {
+  border-color: #3a4252;
+}
+
+.app-content .text-slate-950,
+.app-content .text-slate-900 {
+  color: #f4f4f7;
+}
+
+.app-content .text-slate-700 {
+  color: #c4c9d4;
+}
+
+.app-content .text-slate-600 {
+  color: #9ba3b3;
+}
+
+.app-content .text-slate-500 {
+  color: #747d8e;
+}
+
+.app-content input,
+.app-content textarea,
+.app-content select {
+  background-color: #10131a;
+  border-color: #303746;
+  color: #e5e7eb;
+}
+
+.app-content input::placeholder,
+.app-content textarea::placeholder {
+  color: #5d6677;
+}
+
+.app-content input:focus,
+.app-content textarea:focus,
+.app-content select:focus {
+  border-color: #8b5cf6;
 }

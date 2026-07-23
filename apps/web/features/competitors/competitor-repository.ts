@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { CompetitorContent, CompetitorMetric, CompetitorReference, CompetitorStructureTag, Prisma } from "@prisma/client";
 import { prisma } from "@content-growth/database";
 import type { CompetitorReferenceInput, CompetitorReferenceRecord } from "@content-growth/types";
@@ -116,6 +117,56 @@ export async function createCompetitorReference(input: CompetitorReferenceInput)
   };
 
   getMemoryState().references.unshift(reference);
+  return { reference, dataSource: "memory", warning: MEMORY_WARNING };
+}
+
+export async function upsertCapturedCompetitorReference(
+  input: CompetitorReferenceInput,
+  scope: { orgId: string }
+): Promise<CompetitorItemResult> {
+  const payload = await validateCompetitorInput(input, "create");
+  const databaseResult = await tryDatabase(() => upsertDatabaseCapturedCompetitor(payload, scope.orgId));
+  if (databaseResult) {
+    return { reference: databaseResult, dataSource: "database" };
+  }
+
+  const product = await getProduct(payload.productId);
+  const state = getMemoryState();
+  const existingIndex = state.references.findIndex(
+    (item) => item.productId === payload.productId && item.sourceUrl === payload.sourceUrl
+  );
+  const reference: CompetitorReferenceRecord = {
+    id: existingIndex >= 0 ? state.references[existingIndex].id : `comp_${randomUUID()}`,
+    productId: payload.productId,
+    productName: product.product.name,
+    platform: payload.platform ?? "douyin",
+    sourceUrl: payload.sourceUrl ?? "",
+    notes: payload.notes ?? "",
+    content: {
+      title: payload.title ?? "",
+      speech: payload.speech ?? "",
+      subtitles: payload.subtitles ?? "",
+      coverCopy: payload.coverCopy ?? ""
+    },
+    metric: {
+      likes: payload.likes ?? null,
+      comments: payload.comments ?? null,
+      shares: payload.shares ?? null,
+      notes: payload.metricNotes ?? ""
+    },
+    tags: payload.tags.map((tag) => ({
+      id: `tag_${randomUUID()}`,
+      type: tag.type,
+      value: tag.value,
+      confidence: tag.confidence ?? null
+    })),
+    createdAt: existingIndex >= 0 ? state.references[existingIndex].createdAt : new Date().toISOString()
+  };
+  if (existingIndex >= 0) {
+    state.references[existingIndex] = reference;
+  } else {
+    state.references.unshift(reference);
+  }
   return { reference, dataSource: "memory", warning: MEMORY_WARNING };
 }
 
@@ -293,6 +344,40 @@ async function createDatabaseCompetitor(input: NormalizedCompetitorInput): Promi
   return getDatabaseCompetitor(reference.id);
 }
 
+async function upsertDatabaseCapturedCompetitor(
+  input: NormalizedCompetitorInput,
+  orgId: string
+): Promise<CompetitorReferenceRecord> {
+  const product = await prisma.product.findFirst({ where: { id: input.productId, orgId } });
+  if (!product) {
+    throw new CompetitorPermissionError("商品不属于当前账号");
+  }
+  const existing = input.sourceUrl
+    ? await prisma.competitorReference.findFirst({
+        where: { productId: input.productId, sourceUrl: input.sourceUrl }
+      })
+    : null;
+  const reference = await prisma.$transaction(async (tx) => {
+    const record = existing
+      ? await tx.competitorReference.update({
+          where: { id: existing.id },
+          data: { platform: input.platform, notes: input.notes }
+        })
+      : await tx.competitorReference.create({
+          data: {
+            productId: input.productId,
+            platform: input.platform,
+            sourceUrl: input.sourceUrl,
+            notes: input.notes
+          }
+        });
+    await replaceCompetitorChildren(tx, record.id, input);
+    return record;
+  });
+  const [hydrated] = await hydrateDatabaseCompetitors([reference]);
+  return hydrated;
+}
+
 async function updateDatabaseCompetitor(id: string, input: NormalizedCompetitorInput): Promise<CompetitorReferenceRecord> {
   const productIds = await resolveCurrentProductIds();
   const existing = await prisma.competitorReference.findFirst({
@@ -407,6 +492,7 @@ async function replaceCompetitorChildren(
 
 async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   if (!process.env.DATABASE_URL) {
+    assertMemoryFallbackAllowed();
     return null;
   }
 
@@ -416,6 +502,7 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
     if (error instanceof CompetitorInputError || error instanceof CompetitorNotFoundError || error instanceof CompetitorPermissionError) {
       throw error;
     }
+    assertMemoryFallbackAllowed(error);
     if (!globalForCompetitors.competitorDbWarningLogged) {
       console.warn("[competitors] Falling back to memory store because database access failed.", error);
       globalForCompetitors.competitorDbWarningLogged = true;

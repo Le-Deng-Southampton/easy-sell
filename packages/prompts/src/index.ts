@@ -1,10 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { applyProductConstitution } from "@content-growth/governance";
 
 export interface PromptFile {
   name: string;
   version: string;
   content: string;
+  systemContent: string;
   filePath: string;
 }
 
@@ -18,9 +20,15 @@ export interface PromptMetadata {
 
 export async function loadPrompt(name: string): Promise<PromptFile> {
   const filePath = path.join(resolvePromptRoot(), `${name}.md`);
-  const content = await readFile(filePath, "utf8");
-  const version = parsePromptVersion(content);
-  return { name, version, content, filePath };
+  const sourceContent = await readFile(filePath, "utf8");
+  const version = parsePromptVersion(sourceContent);
+  return {
+    name,
+    version,
+    content: sourceContent,
+    systemContent: applyProductConstitution(sourceContent),
+    filePath
+  };
 }
 
 export function parsePromptVersion(content: string) {
