@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
   ],
   output: "standalone",
   outputFileTracingRoot: path.join(process.cwd(), "../.."),
+  outputFileTracingExcludes: {
+    "/*": ["../../.tools/**/*", "../../uploads/**/*", "**/*.map"]
+  },
   webpack(config) {
     if (process.env.SITES_DEMO_MODE === "1") {
       config.resolve.alias["@content-growth/database"] = path.resolve(
