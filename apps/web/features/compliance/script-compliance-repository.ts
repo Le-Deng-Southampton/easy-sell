@@ -43,10 +43,15 @@ export async function getScriptComplianceCheck(scriptId: string): Promise<Script
   };
 }
 
-export async function runScriptComplianceCheck(scriptId: string): Promise<ScriptComplianceResult> {
+export async function runScriptComplianceCheck(
+  scriptId: string,
+  options: { chargeQuota?: boolean } = {}
+): Promise<ScriptComplianceResult> {
   await requireCompliancePermission();
   const script = (await getVideoScript(scriptId)).script;
-  await consumeQuota("compliance_check", { refId: script.id });
+  if (options.chargeQuota ?? true) {
+    await consumeQuota("compliance_check", { refId: script.id });
+  }
   const assets = (await getScriptProductionAssets(script.id)).assets;
   const textForCheck = [
     script.scriptText,

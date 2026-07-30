@@ -6,6 +6,7 @@ import type { RoleName } from "@content-growth/types";
 import { hashPassword, verifyPassword } from "@/features/auth/password";
 import type { AuthSession } from "@/features/auth/session";
 import { getCurrentSession } from "@/features/auth/session";
+import { requiresActiveSubscription } from "@/features/auth/access-policy";
 
 export type AuthDataSource = "database" | "memory";
 
@@ -31,6 +32,12 @@ export interface AuthContext {
     roleName: RoleName;
     permissions: string[];
     status: string;
+  };
+  accessMode: "admin" | "license";
+  license?: {
+    id: string;
+    codeLast4: string;
+    deviceActivationId: string;
   };
   dataSource: AuthDataSource;
   warning?: string;
@@ -147,11 +154,14 @@ export async function registerAccount(input: {
   return buildMemoryAuthResult(user, organization, member, role, MEMORY_WARNING);
 }
 
-export async function loginAccount(input: { email?: string; password?: string }): Promise<AuthResult> {
+export async function loginAccount(
+  input: { email?: string; password?: string },
+  options: { adminMode?: boolean } = {}
+): Promise<AuthResult> {
   const email = normalizeEmail(input.email);
   const password = normalizePassword(input.password);
 
-  const databaseResult = await tryDatabase(() => loginDatabaseAccount(email, password));
+  const databaseResult = await tryDatabase(() => loginDatabaseAccount(email, password, options.adminMode === true));
   if (databaseResult) {
     return databaseResult;
   }
@@ -201,6 +211,9 @@ export async function listCurrentOrganizationMembers(): Promise<{
   warning?: string;
 }> {
   const context = await requireCurrentAuthContext();
+  if (!context.member.permissions.includes("team:manage")) {
+    throw new AuthInputError("当前软件授权不包含团队成员管理", 403);
+  }
   const databaseResult = await tryDatabase(async () => {
     const members = await listDatabaseOrganizationMembers(context.organization.id);
     return {
@@ -289,7 +302,7 @@ async function registerDatabaseAccount(input: {
   return buildDatabaseAuthResult(result.user, result.organization, result.member, result.role);
 }
 
-async function loginDatabaseAccount(email: string, password: string): Promise<AuthResult> {
+async function loginDatabaseAccount(email: string, password: string, adminMode = false): Promise<AuthResult> {
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user || user.status !== "active") {
     throw new AuthInputError("邮箱或密码不正确", 401);
@@ -322,7 +335,14 @@ async function loginDatabaseAccount(email: string, password: string): Promise<Au
     await prisma.organizationMember.update({ where: { id: member.id }, data: { roleId: activeRole.id } });
   }
 
-  return buildDatabaseAuthResult(user, organization, { ...member, roleId: activeRole.id }, activeRole);
+  const entitlement = adminMode ? {} : await resolveAccountEntitlement(organization.id);
+  return buildDatabaseAuthResult(
+    user,
+    organization,
+    { ...member, roleId: activeRole.id },
+    activeRole,
+    entitlement
+  );
 }
 
 async function getDatabaseAuthContext(session: AuthSession): Promise<AuthContext | null> {
@@ -343,8 +363,87 @@ async function getDatabaseAuthContext(session: AuthSession): Promise<AuthContext
     return null;
   }
 
+  if (session.authMode === "license") {
+    if (!session.licenseId || !session.deviceActivationId) {
+      return null;
+    }
+    const [license, activation] = await Promise.all([
+      prisma.softwareLicense.findFirst({
+        where: {
+          id: session.licenseId,
+          orgId: organization.id,
+          userId: user.id,
+          status: "active"
+        }
+      }),
+      prisma.deviceActivation.findFirst({
+        where: {
+          id: session.deviceActivationId,
+          licenseId: session.licenseId,
+          status: "active"
+        }
+      })
+    ]);
+    if (!license || !activation) {
+      return null;
+    }
+    const role = member.roleId ? await prisma.role.findUnique({ where: { id: member.roleId } }) : null;
+    return buildDatabaseContext(
+      user,
+      organization,
+      member,
+      role ?? (await ensureDatabaseRole(organization.id, "Owner")),
+      "license",
+      { id: license.id, codeLast4: license.codeLast4, deviceActivationId: activation.id }
+    );
+  }
+
+  if (session.authMode !== "admin") {
+    const entitlement = await resolveAccountEntitlement(organization.id).catch(() => null);
+    if (requiresActiveSubscription() && entitlement === null) {
+      return null;
+    }
+  }
+
   const role = member.roleId ? await prisma.role.findUnique({ where: { id: member.roleId } }) : null;
-  return buildDatabaseContext(user, organization, member, role ?? (await ensureDatabaseRole(organization.id, "Owner")));
+  return buildDatabaseContext(user, organization, member, role ?? (await ensureDatabaseRole(organization.id, "Owner")), "admin");
+}
+
+async function resolveAccountEntitlement(
+  orgId: string
+): Promise<{ accountLicensed?: boolean; subscriptionEndsAt?: number }> {
+  if (!requiresActiveSubscription()) {
+    return {};
+  }
+
+  const now = new Date();
+  const subscription = await prisma.subscription.findFirst({
+    where: {
+      orgId,
+      status: "active",
+      OR: [
+        { currentPeriodEndsAt: null },
+        { currentPeriodEndsAt: { gt: now } }
+      ]
+    },
+    orderBy: { createdAt: "desc" }
+  });
+
+  if (!subscription) {
+    throw new AuthInputError("账号套餐未开通或已到期，请续费后重新登录。", 402);
+  }
+
+  const plan = await prisma.plan.findFirst({
+    where: { id: subscription.planId, isActive: true }
+  });
+  if (!plan) {
+    throw new AuthInputError("账号套餐当前不可用，请联系销售方。", 403);
+  }
+
+  return {
+    accountLicensed: true,
+    subscriptionEndsAt: subscription.currentPeriodEndsAt?.getTime()
+  };
 }
 
 async function listDatabaseOrganizationMembers(orgId: string): Promise<OrganizationMemberView[]> {
@@ -413,26 +512,42 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   }
 }
 
-function buildDatabaseAuthResult(user: User, organization: Organization, member: OrganizationMember, role: Role): AuthResult {
-  const context = buildDatabaseContext(user, organization, member, role);
+function buildDatabaseAuthResult(
+  user: User,
+  organization: Organization,
+  member: OrganizationMember,
+  role: Role,
+  entitlement: { accountLicensed?: boolean; subscriptionEndsAt?: number } = {}
+): AuthResult {
+  const context = buildDatabaseContext(user, organization, member, role, "admin");
   return {
     context,
     session: {
       userId: user.id,
       orgId: organization.id,
       memberId: member.id,
-      roleName: context.member.roleName
+      roleName: context.member.roleName,
+      authMode: "admin",
+      ...entitlement
     }
   };
 }
 
-function buildDatabaseContext(user: User, organization: Organization, member: OrganizationMember, role: Role): AuthContext {
+function buildDatabaseContext(
+  user: User,
+  organization: Organization,
+  member: OrganizationMember,
+  role: Role,
+  accessMode: "admin" | "license",
+  license?: AuthContext["license"]
+): AuthContext {
   const roleName = normalizeRoleName(role.name) ?? "Viewer";
+  const permissions = readPermissions(role, roleName);
   return {
     user: {
       id: user.id,
-      email: user.email,
-      name: user.name,
+      email: accessMode === "license" ? "" : user.email,
+      name: accessMode === "license" ? "已激活用户" : user.name,
       status: user.status
     },
     organization: {
@@ -444,9 +559,13 @@ function buildDatabaseContext(user: User, organization: Organization, member: Or
     member: {
       id: member.id,
       roleName,
-      permissions: readPermissions(role, roleName),
+      permissions: accessMode === "license"
+        ? permissions.filter((permission) => permission !== "admin:manage" && permission !== "team:manage")
+        : permissions,
       status: member.status
     },
+    accessMode,
+    license,
     dataSource: "database"
   };
 }
@@ -473,6 +592,7 @@ function buildMemoryAuthResult(
       permissions: role.permissions,
       status: member.status
     },
+    accessMode: "admin",
     dataSource: "memory",
     warning
   };
@@ -483,7 +603,8 @@ function buildMemoryAuthResult(
       userId: user.id,
       orgId: organization.id,
       memberId: member.id,
-      roleName: role.name
+      roleName: role.name,
+      authMode: "admin"
     }
   };
 }
@@ -500,7 +621,29 @@ function getMemoryAuthContext(session: AuthSession, warning?: string): AuthConte
     return null;
   }
 
-  return buildMemoryAuthResult(user, organization, member, role, warning).context;
+  const context = buildMemoryAuthResult(user, organization, member, role, warning).context;
+  if (session.authMode === "license") {
+    if (session.licenseId !== "license_demo" || !session.deviceActivationId?.startsWith("activation_demo_")) {
+      return null;
+    }
+    return {
+      ...context,
+      user: { ...context.user, email: "", name: "已激活用户" },
+      accessMode: "license",
+      license: {
+        id: session.licenseId,
+        codeLast4: "2026",
+        deviceActivationId: session.deviceActivationId
+      },
+      member: {
+        ...context.member,
+        permissions: context.member.permissions.filter(
+          (permission) => permission !== "admin:manage" && permission !== "team:manage"
+        )
+      }
+    };
+  }
+  return context;
 }
 
 function getMemoryState(): MemoryState {

@@ -162,32 +162,105 @@ function buildMockOutput(input: AiGenerateInput): Record<string, unknown> {
         structure: ["痛点提示", "商品出现", "核心卖点", "使用证明", "行动引导"],
         reusablePattern: "参考结构，不复用竞品原文"
       };
-    case "script_generation":
+    case "script_generation": {
       const durationSeconds = Number(input.input.durationSeconds ?? input.input.duration_seconds ?? 30);
-      return {
-        title: `${productName} ${durationSeconds} 秒原创短视频脚本`,
-        duration_seconds: durationSeconds,
-        hook: "你是不是也遇到这个使用场景？先别急着下单，先看这几个细节。",
-        sections: [
+      const variationPlan = readRecord(input.input.variation_plan);
+      const rawVariantIndex = Number(variationPlan.variant_index ?? input.input.diversity_attempt ?? 0);
+      const variantIndex = Number.isFinite(rawVariantIndex) ? Math.max(0, Math.floor(rawVariantIndex)) : 0;
+      const direction = String(
+        input.input.creative_direction
+        ?? variationPlan.creative_direction
+        ?? readRecord(input.input.selected_angle).title
+        ?? "真实场景"
+      ).trim();
+      const audience = String(readRecord(variationPlan.target_audience).name ?? "正在比较同类商品的人").trim();
+      const scenario = String(readRecord(variationPlan.shooting_scenario).name ?? "日常使用场景").trim();
+      const sellingPoint = String(readRecord(variationPlan.primary_selling_point).title ?? "核心卖点").trim();
+      const hookVariants = [
+        `${audience}先别急着下单，看看 ${scenario} 里最容易忽略的这个细节。`,
+        `先看结果：在 ${scenario} 里，这一步能不能做好，关键看 ${sellingPoint}。`,
+        `选 ${productName} 容易踩什么坑？先用一个真实动作验证 ${sellingPoint}。`,
+        `把镜头拉近，${productName} 是否适合你，先检查 ${sellingPoint} 这一处。`
+      ];
+      const sectionVariants = [
+        [
           {
-            name: "痛点开场",
-            voiceover: "用一个真实生活场景提出用户正在遇到的问题。",
-            visual_hint: "近景展示使用前的场景、表情或桌面状态。"
+            name: "问题现场",
+            voiceover: `先还原 ${audience} 在 ${scenario} 中遇到的具体问题。`,
+            visual_hint: `近景展示 ${scenario} 的真实状态，不使用空泛情绪镜头。`
           },
           {
-            name: "卖点解释",
-            voiceover: `引出 ${productName} 的核心卖点，用简单语言讲清为什么适合这个场景。`,
-            visual_hint: "展示商品外观、关键细节和一次完整使用动作。"
+            name: "动作证明",
+            voiceover: `用一次完整操作说明 ${productName} 的 ${sellingPoint} 如何作用于这个问题。`,
+            visual_hint: `连续展示商品细节、手部动作和可验证结果。`
           },
           {
-            name: "可信收束",
-            voiceover: "提醒用户根据自身情况选择，避免绝对化承诺，并给出自然行动引导。",
-            visual_hint: "回到使用场景，给出清晰但克制的结尾画面。"
+            name: "适用边界",
+            voiceover: "说明适合与不适合的情况，让用户按自己的条件判断。",
+            visual_hint: "用简短清单收束，不制造稀缺或夸张效果。"
           }
         ],
-        cta: "收藏这套选择思路，下次遇到同类问题可以直接对照。",
+        [
+          {
+            name: "结果先行",
+            voiceover: `先展示 ${scenario} 中可以被素材证明的结果，再交代使用前状态。`,
+            visual_hint: "结果特写开场，随后切回完整环境。"
+          },
+          {
+            name: "过程拆解",
+            voiceover: `分步骤展示 ${productName}，重点验证 ${sellingPoint}，不省略关键动作。`,
+            visual_hint: "俯拍、侧面和细节近景依次说明过程。"
+          },
+          {
+            name: "购买判断",
+            voiceover: `给 ${audience} 一个可以自行核对的选择标准。`,
+            visual_hint: "商品与判断清单同屏收束。"
+          }
+        ],
+        [
+          {
+            name: "误区提醒",
+            voiceover: `先指出在 ${scenario} 中只看表面参数容易忽略的问题。`,
+            visual_hint: "错误示范一闪而过，立即切换到正确检查动作。"
+          },
+          {
+            name: "细节核对",
+            voiceover: `围绕 ${sellingPoint} 展示两个可观察细节，再说明 ${productName} 的适用条件。`,
+            visual_hint: "两个局部特写配合刻度、动作或真实物品参照。"
+          },
+          {
+            name: "克制结论",
+            voiceover: "不替用户做决定，只给出适用场景和下一步核对方法。",
+            visual_hint: "回到完整使用场景并停留在关键细节。"
+          }
+        ],
+        [
+          {
+            name: "人群问答",
+            voiceover: `${audience}最常问的问题是：${productName} 在 ${scenario} 中是否真的方便？`,
+            visual_hint: "问题字幕配真实场景全景。"
+          },
+          {
+            name: "三项验证",
+            voiceover: `依次看操作、细节和结果，第二项重点检查 ${sellingPoint}。`,
+            visual_hint: "三个短镜头按一、二、三编号展示。"
+          },
+          {
+            name: "行动建议",
+            voiceover: "根据自己的尺寸、频率或使用条件再做选择。",
+            visual_hint: "最终检查清单与商品同框。"
+          }
+        ]
+      ];
+      return {
+        title: `${productName}｜${direction}｜${durationSeconds} 秒`,
+        duration_seconds: durationSeconds,
+        hook: hookVariants[variantIndex % hookVariants.length],
+        sections: sectionVariants[variantIndex % sectionVariants.length],
+        cta: String(variationPlan.cta_pattern ?? "收藏这套判断方法，下次选择时直接对照。"),
         risk_notes: ["不要复制竞品原文", "避免绝对化和医疗化表达", "效果描述需基于真实可验证信息"]
       };
+    }
     case "shot_plan_generation":
       return {
         shots: [

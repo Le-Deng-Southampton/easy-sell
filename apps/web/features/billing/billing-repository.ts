@@ -13,13 +13,12 @@ import type {
 import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { BILLING_ACTION_LABELS, buildQuotaBalances, canConsumeQuota, isBillingActionType, mergeQuotaConfig } from "./quota-policy";
 import {
-  FREE_PLAN_FEATURES,
-  FREE_PLAN_NAME,
-  FREE_PLAN_QUOTAS,
   canSelectPlan,
   getDefaultPlanName,
   getProductEdition
 } from "./edition-policy";
+import { DEFAULT_PLAN_DEFINITIONS } from "./plan-catalog";
+import { canSelfServePlanChanges, requiresActiveSubscription } from "@/features/auth/access-policy";
 
 export type BillingDataSource = "database" | "memory";
 
@@ -73,67 +72,6 @@ const globalForBilling = globalThis as unknown as {
   billingMemoryState?: MemoryBillingState;
   billingDbWarningLogged?: boolean;
 };
-
-const DEFAULT_PLAN_DEFINITIONS: Array<Omit<PlanRecord, "id" | "createdAt">> = [
-  {
-    name: FREE_PLAN_NAME,
-    priceCents: 0,
-    quota: mergeQuotaConfig(FREE_PLAN_QUOTAS),
-    features: FREE_PLAN_FEATURES,
-    isActive: true
-  },
-  {
-    name: "个人商家",
-    priceCents: 19900,
-    quota: mergeQuotaConfig({
-      product_analysis: 50,
-      script_generation: 100,
-      shot_plan_generation: 100,
-      compliance_check: 100,
-      package_export: 20
-    }),
-    features: {
-      teamSeats: 1,
-      packageExport: true
-    },
-    isActive: true
-  },
-  {
-    name: "团队套餐",
-    priceCents: 69900,
-    quota: mergeQuotaConfig({
-      product_analysis: 200,
-      script_generation: 500,
-      shot_plan_generation: 500,
-      compliance_check: 500,
-      package_export: 200
-    }),
-    features: {
-      teamSeats: 10,
-      packageExport: true,
-      batchGeneration: true
-    },
-    isActive: true
-  },
-  {
-    name: "企业套餐",
-    priceCents: 0,
-    quota: mergeQuotaConfig({
-      product_analysis: 1000,
-      script_generation: 3000,
-      shot_plan_generation: 3000,
-      compliance_check: 3000,
-      package_export: 1000
-    }),
-    features: {
-      teamSeats: "custom",
-      privatePrompt: true,
-      privateDeployment: true,
-      contactSales: true
-    },
-    isActive: true
-  }
-];
 
 export async function getBillingOverview(): Promise<BillingOverviewResult> {
   const context = await requireCurrentAuthContext();
@@ -295,8 +233,16 @@ async function ensureDefaultPlans(): Promise<Plan[]> {
 }
 
 async function ensureDatabaseSubscription(orgId: string, plans: Plan[]): Promise<{ plan: Plan; subscription: Subscription | null }> {
+  const now = new Date();
   const activeSubscription = await prisma.subscription.findFirst({
-    where: { orgId, status: "active" },
+    where: {
+      orgId,
+      status: "active",
+      OR: [
+        { currentPeriodEndsAt: null },
+        { currentPeriodEndsAt: { gt: now } }
+      ]
+    },
     orderBy: { createdAt: "desc" }
   });
   if (activeSubscription) {
@@ -304,6 +250,10 @@ async function ensureDatabaseSubscription(orgId: string, plans: Plan[]): Promise
     if (plan) {
       return { plan, subscription: activeSubscription };
     }
+  }
+
+  if (requiresActiveSubscription()) {
+    throw new BillingPermissionError("账号套餐未开通或已到期，请续费后重新登录。", 402);
   }
 
   const organization = await prisma.organization.findUnique({ where: { id: orgId } });
@@ -419,6 +369,9 @@ function quotaExceeded(actionType: BillingActionType, limit: number, used: numbe
 }
 
 function assertPlanChangeAllowed(planName: string): void {
+  if (!canSelfServePlanChanges()) {
+    throw new BillingPermissionError("正式账号套餐由销售方收款后开通，不能在客户端内直接切换。");
+  }
   if (!canSelectPlan(planName)) {
     throw new BillingPermissionError("免费版保留完整功能入口，但不能直接切换到付费套餐；请在正式云端版本中完成升级。");
   }
@@ -443,6 +396,9 @@ function mapDatabaseSubscription(subscription: Subscription): SubscriptionRecord
     planId: subscription.planId,
     status: subscription.status,
     period: subscription.period,
+    currentPeriodStartsAt: subscription.currentPeriodStartsAt.toISOString(),
+    currentPeriodEndsAt: subscription.currentPeriodEndsAt?.toISOString() ?? null,
+    cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
     createdAt: subscription.createdAt.toISOString()
   };
 }

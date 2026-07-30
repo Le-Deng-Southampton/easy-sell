@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAiProviderStatus } from "@content-growth/ai";
 import { FREE_PLAN_NAME, getProductEdition } from "@/features/billing/edition-policy";
+import { isPublicRegistrationEnabled, requiresActiveSubscription } from "@/features/auth/access-policy";
 
 export function GET() {
   const ai = getAiProviderStatus();
@@ -10,6 +11,8 @@ export function GET() {
     edition: getProductEdition(),
     defaultPlan: FREE_PLAN_NAME,
     cloudAccess: true,
+    publicRegistration: isPublicRegistrationEnabled(),
+    accountAccessMode: requiresActiveSubscription() ? "licensed" : "open",
     aiProvider: ai.provider,
     aiModel: ai.model,
     aiReady: ai.ready,

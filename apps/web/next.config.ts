@@ -19,16 +19,6 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": ["../../.tools/**/*", "../../uploads/**/*", "**/*.map"]
   },
-  webpack(config) {
-    if (process.env.SITES_DEMO_MODE === "1") {
-      config.resolve.alias["@content-growth/database"] = path.resolve(
-        process.cwd(),
-        "features/system/sites-database-stub.ts"
-      );
-    }
-
-    return config;
-  }
 };
 
 export default nextConfig;

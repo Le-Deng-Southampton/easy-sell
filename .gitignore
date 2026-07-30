@@ -1,13 +1,15 @@
 node_modules
 .next
-.next-build
+.next-*
 .open-next
 .wrangler
 .playwright-cli
 .tools/ffmpeg
-output/playwright
+output/
 dist
+dist-*
 build
+release/
 .turbo
 .env
 .env.local

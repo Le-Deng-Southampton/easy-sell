@@ -29,9 +29,9 @@ export default function SettingsPage() {
             </div>
             <Badge tone="success">安全</Badge>
           </div>
-          <h2 className="mt-7 text-lg font-semibold">账号与安全</h2>
+          <h2 className="mt-7 text-lg font-semibold">授权与安全</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            账号、生成记录和商品资料统一保存在云端。桌面端不保存 AI 密钥，也不直接连接数据库。
+            软件授权、生成记录和商品资料统一保存在云端。桌面端不保存 AI 密钥，也不直接连接数据库。
           </p>
         </Card>
 

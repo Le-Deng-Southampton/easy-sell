@@ -491,13 +491,17 @@ model Plan {
 }
 
 model Subscription {
-  id        String   @id @default(cuid())
-  orgId     String   @map("org_id")
-  planId    String   @map("plan_id")
-  status    String   @default("active")
-  period    String   @default("monthly")
-  createdAt DateTime @default(now()) @map("created_at")
+  id                    String    @id @default(cuid())
+  orgId                 String    @map("org_id")
+  planId                String    @map("plan_id")
+  status                String    @default("active")
+  period                String    @default("monthly")
+  currentPeriodStartsAt DateTime  @default(now()) @map("current_period_starts_at")
+  currentPeriodEndsAt   DateTime? @map("current_period_ends_at")
+  cancelAtPeriodEnd     Boolean   @default(false) @map("cancel_at_period_end")
+  createdAt             DateTime  @default(now()) @map("created_at")
 
+  @@index([orgId, status, currentPeriodEndsAt], map: "subscriptions_org_id_status_current_period_ends_at_idx")
   @@map("subscriptions")
 }
 
@@ -522,6 +526,36 @@ model PaymentOrder {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("payment_orders")
+}
+
+model SoftwareLicense {
+  id         String   @id @default(cuid())
+  codeHash   String   @unique @map("code_hash")
+  codeLast4  String   @map("code_last_4")
+  orgId      String   @unique @map("org_id")
+  userId     String   @map("user_id")
+  status     String   @default("active")
+  maxDevices Int      @default(1) @map("max_devices")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("software_licenses")
+}
+
+model DeviceActivation {
+  id          String    @id @default(cuid())
+  licenseId   String    @map("license_id")
+  deviceHash  String    @map("device_hash")
+  deviceLabel String?   @map("device_label")
+  status      String    @default("active")
+  activatedAt DateTime  @default(now()) @map("activated_at")
+  lastSeenAt  DateTime  @updatedAt @map("last_seen_at")
+  releasedAt  DateTime? @map("released_at")
+
+  @@unique([licenseId, deviceHash])
+  @@index([licenseId, status])
+  @@map("device_activations")
 }
 
 model Invoice {

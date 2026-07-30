@@ -1,7 +1,7 @@
 import { prisma } from "@content-growth/database";
 import {
   CONSTITUTION_MARKER,
-  DAEMONKEY_ADAPTATION,
+  POLICY_VERSION,
   PRODUCT_CONSTITUTION,
   readGovernanceMetadata,
   type GovernanceClosureStatus
@@ -22,7 +22,7 @@ export interface GovernanceRunView {
 export interface GovernanceOverview {
   constitution: string;
   constitutionMarker: string;
-  upstream: typeof DAEMONKEY_ADAPTATION;
+  policyVersion: string;
   metrics: {
     recentRuns: number;
     protectedRuns: number;
@@ -83,7 +83,7 @@ export async function getGovernanceOverview(): Promise<GovernanceOverview> {
     return {
       constitution: PRODUCT_CONSTITUTION,
       constitutionMarker: CONSTITUTION_MARKER,
-      upstream: DAEMONKEY_ADAPTATION,
+      policyVersion: POLICY_VERSION,
       metrics: {
         recentRuns: runs.length,
         protectedRuns: runs.filter((run) => run.closureStatus !== "legacy").length,
@@ -105,7 +105,7 @@ function emptyOverview(warning: string, dataSource: "runtime"): GovernanceOvervi
   return {
     constitution: PRODUCT_CONSTITUTION,
     constitutionMarker: CONSTITUTION_MARKER,
-    upstream: DAEMONKEY_ADAPTATION,
+    policyVersion: POLICY_VERSION,
     metrics: {
       recentRuns: 0,
       protectedRuns: 0,

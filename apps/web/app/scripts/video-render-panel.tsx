@@ -9,7 +9,13 @@ import { buildRenderableProductMedia } from "@/features/video-render/video-rende
 
 type VideoRenderResponse = Partial<VideoRenderResult> & { error?: string };
 
-export function VideoRenderPanel({ product, script }: { product: ProductDetail; script: VideoScriptRecord }) {
+export function VideoRenderPanel({
+  product,
+  script
+}: {
+  product: ProductDetail;
+  script: VideoScriptRecord;
+}) {
   const usableMedia = useMemo(
     () => buildRenderableProductMedia(product).filter((item) => item.authorizationConfirmed && item.source === "user_upload"),
     [product]
@@ -65,7 +71,7 @@ export function VideoRenderPanel({ product, script }: { product: ProductDetail; 
         <div>
           <h3 className="font-semibold text-white">生成竖屏成片</h3>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            固定输出 30 秒、1080×1920 MP4，自动裁切、配音、同步字幕并执行导出门禁。
+            固定输出 30 秒、1080×1920 MP4，使用真实素材，自动字幕、可用时配音并执行导出门禁。
           </p>
         </div>
         <button className="text-xs text-slate-500 hover:text-white" onClick={() => setOpen(false)} type="button">
@@ -135,7 +141,6 @@ export function VideoRenderPanel({ product, script }: { product: ProductDetail; 
             <Button onClick={renderVideo} disabled={isRendering || selectedIds.length === 0 || !approvalConfirmed}>
               {isRendering ? "正在合成，请稍候…" : "生成并检查 MP4"}
             </Button>
-            <span className="text-xs text-slate-600">AI 补镜未通过质量基准，当前保持关闭。</span>
           </div>
         </>
       )}
@@ -155,7 +160,7 @@ export function VideoRenderPanel({ product, script }: { product: ProductDetail; 
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-slate-500">
-              {result.audioMode === "openai_tts" ? "已生成中文 AI 配音" : "未配置语音密钥，本次为静音字幕版"}
+              {result.audioMode === "windows_sapi" ? "已使用本机 Microsoft Huihui Desktop 分段配音" : "当前系统不支持 Windows 配音，本次为静音字幕版"}
             </span>
             <a
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-400"

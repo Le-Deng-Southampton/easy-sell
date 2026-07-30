@@ -1,5 +1,5 @@
-import { LoginClient } from "./login-client";
+import { redirect } from "next/navigation";
 
 export default function LoginPage() {
-  return <LoginClient />;
+  redirect("/activate");
 }

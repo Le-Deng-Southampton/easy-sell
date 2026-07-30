@@ -119,7 +119,11 @@ export async function generateBatchForProduct(input: BatchGenerationInput): Prom
             durationSeconds: item.durationSeconds,
             platform: normalizedInput.platform
           },
-          { chargeQuota: false }
+          {
+            chargeQuota: false,
+            creativeDirection: item.angle,
+            creativeBrief: item.scriptBrief
+          }
         );
         items.push({
           ...item,

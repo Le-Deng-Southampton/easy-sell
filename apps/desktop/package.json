@@ -1,6 +1,6 @@
 {
   "name": "@content-growth/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Electron desktop shell for the 易捷售 short-video customer acquisition assistant.",
   "author": "Content Growth Team",
@@ -9,8 +9,9 @@
   "scripts": {
     "dev": "electron main/main.js",
     "build": "tsc -p tsconfig.json",
-    "package:win:dir": "electron-builder --win --dir",
-    "package:win": "electron-builder --win",
+    "prepare:cloud-config": "node scripts/prepare-cloud-config.cjs",
+    "package:win:dir": "pnpm prepare:cloud-config && electron-builder --win --dir",
+    "package:win": "pnpm prepare:cloud-config && electron-builder --win",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
@@ -21,15 +22,43 @@
   "build": {
     "appId": "com.contentgrowth.desktop",
     "productName": "易捷售短视频获客助手",
+    "compression": "normal",
+    "afterPack": "scripts/after-pack.cjs",
     "files": [
       "main/**/*",
-      "preload/**/*",
-      "renderer/**/*",
-      "electron/**/*"
+      "preload/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "build/desktop-cloud-config.json",
+        "to": "desktop-cloud-config.json"
+      },
+      {
+        "from": "../web/public/images/icons/brand.png",
+        "to": "desktop-icon.png"
+      }
     ],
     "win": {
-      "target": "nsis",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
       "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "shortcutName": "易捷售短视频获客助手"
     }
   }
 }

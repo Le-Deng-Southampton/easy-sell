@@ -64,18 +64,18 @@ export function InlineReferenceImport({ productId, productName }: InlineReferenc
   }
 
   return (
-    <section className="mt-10 overflow-hidden rounded-2xl border border-dashed border-white/15 bg-white/[0.015]">
+    <section className="mt-6 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.01]">
       <button
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-4 px-5 py-5 text-left transition hover:bg-violet-500/[0.04]"
+        className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition hover:bg-violet-500/[0.04]"
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
         <span className="flex min-w-0 items-center gap-3">
-          <FilmStrip aria-hidden className="shrink-0 text-slate-500" size={22} />
+          <FilmStrip aria-hidden className="shrink-0 text-slate-600" size={19} />
           <span>
-            <span className="block text-sm font-medium text-slate-300">添加参考视频</span>
-            <span className="mt-1 block text-xs text-slate-600">可跳过，只保存你主动填写的公开页面信息</span>
+            <span className="block text-sm text-slate-400">有参考视频？可选添加</span>
+            <span className="mt-1 block text-xs text-slate-700">默认跳过，只保存你主动填写的公开页面信息</span>
           </span>
         </span>
         <CaretDown

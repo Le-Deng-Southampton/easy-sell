@@ -19,6 +19,6 @@ test("production fails closed when the database is unavailable", () => {
   );
 });
 
-test("Sites demo mode may use the in-memory fallback in production", () => {
+test("explicit demo mode may use the in-memory fallback in production", () => {
   assert.doesNotThrow(() => assertMemoryFallbackAllowed(undefined, "production", true));
 });

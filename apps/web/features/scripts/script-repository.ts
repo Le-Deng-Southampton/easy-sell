@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { assertMemoryFallbackAllowed } from "@/features/system/database-fallback";
 import type { Prisma, ScriptVersion, VideoScript } from "@prisma/client";
-import { createAiProvider } from "@content-growth/ai";
+import { createAiProvider, type AiGenerateResult, type AiProvider } from "@content-growth/ai";
 import { prisma } from "@content-growth/database";
-import { loadPrompt } from "@content-growth/prompts";
+import { loadPrompt, type PromptFile } from "@content-growth/prompts";
 import type {
   ContentAngle,
   ProductDetail,
@@ -20,6 +20,16 @@ import { requireCurrentAuthContext } from "@/features/auth/auth-repository";
 import { consumeQuota } from "@/features/billing/billing-repository";
 import { persistGenerationSourceTraces } from "@/features/governance/source-trace-repository";
 import { getProduct, listProducts } from "@/features/products/product-repository";
+import { selectAcquisitionTemplate } from "./acquisition-template-policy";
+import {
+  buildDiversityContext,
+  buildVariationPlan,
+  evaluateScriptDiversity,
+  SCRIPT_DIVERSITY_HISTORY_LIMIT,
+  SCRIPT_DIVERSITY_MAX_ATTEMPTS,
+  selectLeastUsedAngle,
+  type ScriptDiversityEvaluation
+} from "./script-diversity-policy";
 import { applyScriptRewrite, normalizeRewriteOutput } from "./script-revision-policy";
 
 export type ScriptDataSource = "database" | "memory";
@@ -66,6 +76,16 @@ export class ScriptPermissionError extends Error {
   }
 }
 
+export class ScriptDiversityError extends Error {
+  status = 422;
+}
+
+interface ScriptGenerationOptions {
+  chargeQuota?: boolean;
+  creativeDirection?: string;
+  creativeBrief?: string;
+}
+
 const MEMORY_WARNING = "数据库不可用，当前使用内存演示脚本；重启开发服务后新增内容会丢失。";
 
 type ScriptMemoryState = {
@@ -77,6 +97,7 @@ type ScriptMemoryState = {
 const globalForScripts = globalThis as unknown as {
   scriptMemoryState?: ScriptMemoryState;
   scriptDbWarningLogged?: boolean;
+  scriptGenerationLocks?: Map<string, Promise<void>>;
 };
 
 export async function listVideoScripts(productId?: string): Promise<ScriptListResult> {
@@ -128,7 +149,7 @@ export async function getVideoScript(scriptId: string): Promise<ScriptItemResult
 
 export async function generateVideoScript(
   input: VideoScriptGenerationInput,
-  options: { chargeQuota?: boolean } = {}
+  options: ScriptGenerationOptions = {}
 ): Promise<ScriptItemResult> {
   await requireGenerationPermission();
   const payload = await validateScriptInput(input);
@@ -136,64 +157,69 @@ export async function generateVideoScript(
   if (options.chargeQuota ?? true) {
     await consumeQuota("script_generation", { refId: product.id });
   }
-  const analysis = (await getLatestProductAnalysis(product.id)).analysis;
-  const angle = resolveSelectedAngle(analysis?.angles ?? [], payload.angleId);
-  const prompt = await loadPrompt("script-generation");
-  const provider = createAiProvider();
-  const generationInput = buildScriptInput(product, angle, payload.durationSeconds, payload.platform);
-  const generation = await provider.generate({
-    type: "script_generation",
-    promptName: prompt.name,
-    promptVersion: prompt.version,
-    systemPrompt: prompt.systemContent,
-    input: generationInput
-  });
-  const normalized = normalizeScriptOutput(generation.output, payload.durationSeconds);
-
-  const databaseResult = await tryDatabase(async () =>
-    persistDatabaseScript({
+  return withProductGenerationLock(product.id, async () => {
+    const history = (await listVideoScripts(product.id)).scripts.slice(0, SCRIPT_DIVERSITY_HISTORY_LIMIT);
+    const analysis = (await getLatestProductAnalysis(product.id)).analysis;
+    const angle = resolveSelectedAngle(analysis?.angles ?? [], payload.angleId, history);
+    const prompt = await loadPrompt("script-generation");
+    const provider = createAiProvider();
+    const generated = await generateDistinctCandidate({
+      provider,
+      prompt,
       product,
-      angle,
+      history,
       durationSeconds: payload.durationSeconds,
-      normalized,
-      generationInput,
-      generationOutput: generation.output,
-      generationUsage: generation.usage,
-      model: generation.model,
-      promptVersionId: await ensurePromptVersionRecord(prompt)
-    })
-  );
-  if (databaseResult) {
-    return { script: databaseResult, dataSource: "database" };
-  }
+      baseInput: buildScriptInput(product, angle, payload.durationSeconds, payload.platform),
+      creativeDirection: options.creativeDirection,
+      creativeBrief: options.creativeBrief
+    });
+    const { generation, generationInput, normalized } = generated;
 
-  const script: VideoScriptRecord = {
-    id: `script_${randomUUID()}`,
-    productId: product.id,
-    productName: product.name,
-    angleId: angle?.id ?? null,
-    angleTitle: angle?.title ?? "未选择内容角度",
-    durationSeconds: payload.durationSeconds,
-    title: normalized.title,
-    hook: normalized.hook,
-    sections: normalized.sections,
-    cta: normalized.cta,
-    riskNotes: normalized.riskNotes,
-    scriptText: buildScriptText(normalized),
-    status: "draft",
-    generationRunId: `generation_${randomUUID()}`,
-    model: generation.model,
-    versionNo: 1,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
-  const state = getMemoryState();
-  state.scripts = [script, ...state.scripts];
-  state.versions = [
-    buildVersionRecordFromScript(script, `version_${randomUUID()}`, script.versionNo, script.createdAt),
-    ...state.versions
-  ];
-  return { script, dataSource: "memory", warning: MEMORY_WARNING };
+    const databaseResult = await tryDatabase(async () =>
+      persistDatabaseScript({
+        product,
+        angle,
+        durationSeconds: payload.durationSeconds,
+        normalized,
+        generationInput,
+        generationOutput: generation.output,
+        generationUsage: generation.usage,
+        model: generation.model,
+        promptVersionId: await ensurePromptVersionRecord(prompt)
+      })
+    );
+    if (databaseResult) {
+      return { script: databaseResult, dataSource: "database" };
+    }
+
+    const script: VideoScriptRecord = {
+      id: `script_${randomUUID()}`,
+      productId: product.id,
+      productName: product.name,
+      angleId: angle?.id ?? null,
+      angleTitle: angle?.title ?? "未选择内容角度",
+      durationSeconds: payload.durationSeconds,
+      title: normalized.title,
+      hook: normalized.hook,
+      sections: normalized.sections,
+      cta: normalized.cta,
+      riskNotes: normalized.riskNotes,
+      scriptText: buildScriptText(normalized),
+      status: "draft",
+      generationRunId: `generation_${randomUUID()}`,
+      model: generation.model,
+      versionNo: 1,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const state = getMemoryState();
+    state.scripts = [script, ...state.scripts];
+    state.versions = [
+      buildVersionRecordFromScript(script, `version_${randomUUID()}`, script.versionNo, script.createdAt),
+      ...state.versions
+    ];
+    return { script, dataSource: "memory", warning: MEMORY_WARNING };
+  });
 }
 
 export async function listScriptVersions(scriptId: string): Promise<ScriptVersionListResult> {
@@ -215,43 +241,48 @@ export async function regenerateVideoScript(scriptId: string): Promise<ScriptIte
   const product = (await getProduct(current.productId)).product;
   await consumeQuota("script_generation", { refId: current.id });
 
-  const prompt = await loadPrompt("script-generation");
-  const provider = createAiProvider();
-  const generationInput = buildScriptInput(product, null, current.durationSeconds, "regenerate");
-  const regenerationInput = {
-    ...generationInput,
-    scriptId: current.id,
-    previous_script: current.scriptText,
-    regenerate_goal: "Create a fresh original version for the same product and duration."
-  };
-  const generation = await provider.generate({
-    type: "script_generation",
-    promptName: prompt.name,
-    promptVersion: prompt.version,
-    systemPrompt: prompt.systemContent,
-    input: regenerationInput
+  return withProductGenerationLock(product.id, async () => {
+    const prompt = await loadPrompt("script-generation");
+    const provider = createAiProvider();
+    const history = (await listVideoScripts(product.id)).scripts.slice(0, SCRIPT_DIVERSITY_HISTORY_LIMIT);
+    const baseInput = {
+      ...buildScriptInput(product, null, current.durationSeconds, "regenerate"),
+      scriptId: current.id,
+      previous_script: current.scriptText,
+      regenerate_goal: "Create a fresh original version for the same product and duration."
+    };
+    const generated = await generateDistinctCandidate({
+      provider,
+      prompt,
+      product,
+      history,
+      durationSeconds: current.durationSeconds,
+      baseInput,
+      creativeDirection: "重新创作",
+      creativeBrief: "与当前版本及该商品历史脚本保持实质差异。"
+    });
+    const { generation, generationInput, normalized } = generated;
+
+    const databaseResult = await tryDatabase(() =>
+      updateDatabaseScriptWithNewVersion({
+        current,
+        normalized,
+        generationInput,
+        generationOutput: generation.output,
+        generationUsage: generation.usage,
+        model: generation.model,
+        promptVersionId: null,
+        prompt
+      })
+    );
+    if (databaseResult) {
+      return { script: databaseResult, dataSource: "database" };
+    }
+
+    const updated = buildUpdatedMemoryScript(current, normalized, generation.model, `generation_${randomUUID()}`);
+    replaceMemoryScript(updated);
+    return { script: updated, dataSource: "memory", warning: MEMORY_WARNING };
   });
-  const normalized = normalizeScriptOutput(generation.output, current.durationSeconds);
-
-  const databaseResult = await tryDatabase(() =>
-    updateDatabaseScriptWithNewVersion({
-      current,
-      normalized,
-      generationInput: regenerationInput,
-      generationOutput: generation.output,
-      generationUsage: generation.usage,
-      model: generation.model,
-      promptVersionId: null,
-      prompt
-    })
-  );
-  if (databaseResult) {
-    return { script: databaseResult, dataSource: "database" };
-  }
-
-  const updated = buildUpdatedMemoryScript(current, normalized, generation.model, `generation_${randomUUID()}`);
-  replaceMemoryScript(updated);
-  return { script: updated, dataSource: "memory", warning: MEMORY_WARNING };
 }
 
 export async function rewriteVideoScript(scriptId: string, input: ScriptRewriteInput): Promise<ScriptRewriteResult> {
@@ -646,7 +677,12 @@ async function tryDatabase<T>(operation: () => Promise<T>): Promise<T | null> {
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof ScriptInputError || error instanceof ScriptNotFoundError || error instanceof ScriptPermissionError) {
+    if (
+      error instanceof ScriptInputError
+      || error instanceof ScriptNotFoundError
+      || error instanceof ScriptPermissionError
+      || error instanceof ScriptDiversityError
+    ) {
       throw error;
     }
     assertMemoryFallbackAllowed(error);
@@ -696,6 +732,7 @@ async function validateScriptInput(input: VideoScriptGenerationInput): Promise<{
 }
 
 function buildScriptInput(product: ProductDetail, angle: ContentAngle | null, durationSeconds: 30 | 60 | 90, platform: string) {
+  const acquisitionTemplate = selectAcquisitionTemplate(product);
   return {
     productId: product.id,
     productName: product.name,
@@ -704,9 +741,64 @@ function buildScriptInput(product: ProductDetail, angle: ContentAngle | null, du
     durationSeconds,
     duration_seconds: durationSeconds,
     platform,
+    acquisition_template: acquisitionTemplate,
     brand_voice: product.brandTone,
     compliance_notes: ["不得复制竞品文案", "避免绝对化和医疗化表达", "不得贬低竞品"]
   };
+}
+
+async function generateDistinctCandidate(input: {
+  provider: AiProvider;
+  prompt: PromptFile;
+  product: ProductDetail;
+  history: VideoScriptRecord[];
+  durationSeconds: 30 | 60 | 90;
+  baseInput: Record<string, unknown>;
+  creativeDirection?: string;
+  creativeBrief?: string;
+}): Promise<{
+  generation: AiGenerateResult;
+  generationInput: Record<string, unknown>;
+  normalized: NormalizedScript;
+  evaluation: ScriptDiversityEvaluation;
+}> {
+  let previousEvaluation: ScriptDiversityEvaluation | undefined;
+
+  for (let attempt = 1; attempt <= SCRIPT_DIVERSITY_MAX_ATTEMPTS; attempt += 1) {
+    const generationInput = {
+      ...input.baseInput,
+      creative_direction: input.creativeDirection?.trim() || null,
+      creative_brief: input.creativeBrief?.trim() || null,
+      diversity_attempt: attempt,
+      variation_plan: buildVariationPlan(
+        input.product,
+        input.history.length,
+        attempt,
+        input.creativeDirection
+      ),
+      diversity_context: buildDiversityContext(input.history, previousEvaluation)
+    };
+    const generation = await input.provider.generate({
+      type: "script_generation",
+      promptName: input.prompt.name,
+      promptVersion: input.prompt.version,
+      systemPrompt: input.prompt.systemContent,
+      input: generationInput
+    });
+    const normalized = normalizeScriptOutput(generation.output, input.durationSeconds);
+    const evaluation = evaluateScriptDiversity(normalized, input.history);
+    if (evaluation.passed) {
+      return { generation, generationInput, normalized, evaluation };
+    }
+    previousEvaluation = evaluation;
+  }
+
+  const closest = previousEvaluation?.closestScriptId
+    ? `，最接近历史脚本 ${previousEvaluation.closestScriptId}`
+    : "";
+  throw new ScriptDiversityError(
+    `连续 ${SCRIPT_DIVERSITY_MAX_ATTEMPTS} 次生成均未通过差异度门槛${closest}。请补充新的商品素材、卖点或使用场景后再试。`
+  );
 }
 
 function normalizeScriptOutput(output: Record<string, unknown>, durationSeconds: 30 | 60 | 90): NormalizedScript {
@@ -731,9 +823,13 @@ function normalizeScriptOutput(output: Record<string, unknown>, durationSeconds:
   };
 }
 
-function resolveSelectedAngle(angles: ContentAngle[], angleId: string | null): ContentAngle | null {
+function resolveSelectedAngle(
+  angles: ContentAngle[],
+  angleId: string | null,
+  history: Pick<VideoScriptRecord, "angleId">[] = []
+): ContentAngle | null {
   if (!angleId) {
-    return angles[0] ?? null;
+    return selectLeastUsedAngle(angles, history);
   }
   return angles.find((angle) => angle.id === angleId) ?? null;
 }
@@ -893,6 +989,30 @@ function getMemoryState(): ScriptMemoryState {
   globalForScripts.scriptMemoryState.versions ??= [];
   globalForScripts.scriptMemoryState.rewrites ??= [];
   return globalForScripts.scriptMemoryState;
+}
+
+async function withProductGenerationLock<T>(
+  productId: string,
+  operation: () => Promise<T>
+): Promise<T> {
+  globalForScripts.scriptGenerationLocks ??= new Map();
+  const locks = globalForScripts.scriptGenerationLocks;
+  const previous = locks.get(productId) ?? Promise.resolve();
+  let release!: () => void;
+  const currentGate = new Promise<void>((resolve) => {
+    release = () => resolve();
+  });
+  const queued = previous.then(() => currentGate);
+  locks.set(productId, queued);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (locks.get(productId) === queued) {
+      locks.delete(productId);
+    }
+  }
 }
 
 function sortByUpdatedAtDesc(left: VideoScriptRecord, right: VideoScriptRecord): number {

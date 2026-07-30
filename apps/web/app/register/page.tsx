@@ -1,6 +1,5 @@
-import { RegisterClient } from "./register-client";
-import { isFreeEdition } from "@/features/billing/edition-policy";
+import { redirect } from "next/navigation";
 
 export default function RegisterPage() {
-  return <RegisterClient freeEdition={isFreeEdition()} />;
+  redirect("/activate");
 }

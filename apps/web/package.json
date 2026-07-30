@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "next dev --webpack -p 3000",
     "build": "next build --webpack",
-    "build:sites": "node ../../scripts/build-sites-open-next.mjs build",
     "start": "next start -p 3000",
     "lint": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit"

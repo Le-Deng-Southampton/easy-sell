@@ -11,9 +11,9 @@ export class DatabaseUnavailableError extends Error {
 export function assertMemoryFallbackAllowed(
   cause?: unknown,
   nodeEnv = process.env.NODE_ENV,
-  sitesDemoMode = process.env.SITES_DEMO_MODE === "1"
+  demoMode = process.env.DESKTOP_LOCAL_MODE === "1"
 ): void {
-  if (nodeEnv === "production" && !sitesDemoMode) {
+  if (nodeEnv === "production" && !demoMode) {
     throw new DatabaseUnavailableError(cause);
   }
 }

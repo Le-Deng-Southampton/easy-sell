@@ -342,7 +342,20 @@ export interface VideoTaskRecord {
 }
 
 export interface VideoRenderQualityCheck {
-  id: "duration" | "dimensions" | "authorization" | "user_media" | "text_compliance" | "ai_fill";
+  id:
+    | "duration"
+    | "dimensions"
+    | "codecs"
+    | "authorization"
+    | "user_media"
+    | "text_compliance"
+    | "ai_fill"
+    | "audio_track"
+    | "subtitle_bounds"
+    | "black_frames"
+    | "freeze_frames"
+    | "visual_diversity"
+    | "aigc_metadata";
   label: string;
   passed: boolean;
   detail: string;
@@ -351,7 +364,7 @@ export interface VideoRenderQualityCheck {
 export interface VideoRenderResult {
   task: VideoTaskRecord;
   checks: VideoRenderQualityCheck[];
-  audioMode: "openai_tts" | "silent";
+  audioMode: "windows_sapi" | "silent";
 }
 
 export type KnowledgeBaseStatus = "inactive" | "indexing" | "ready" | "error";
@@ -436,6 +449,34 @@ export interface ScriptComplianceCheckRecord {
   maxSimilarityScore: number;
   status: "passed" | "warning" | "failed";
   createdAt: string;
+}
+
+export type CreationJobStatus = "queued" | "running" | "succeeded" | "failed";
+
+export type CreationJobStage =
+  | "queued"
+  | "script"
+  | "production_assets"
+  | "compliance"
+  | "awaiting_media"
+  | "failed";
+
+export interface CreationJobRecord {
+  id: string;
+  organizationId: string;
+  productId: string;
+  idempotencyKey: string;
+  status: CreationJobStatus;
+  stage: CreationJobStage;
+  progress: number;
+  attempt: number;
+  script: VideoScriptRecord | null;
+  assets: ScriptProductionAssetsRecord | null;
+  compliance: ScriptComplianceCheckRecord | null;
+  error: string | null;
+  retryable: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type AssetPackageItemType =
@@ -583,6 +624,9 @@ export interface SubscriptionRecord {
   planId: string;
   status: string;
   period: string;
+  currentPeriodStartsAt?: string;
+  currentPeriodEndsAt?: string | null;
+  cancelAtPeriodEnd?: boolean;
   createdAt: string;
 }
 
@@ -616,6 +660,48 @@ export interface BillingOverviewRecord {
   availablePlans: PlanRecord[];
   balances: QuotaBalanceRecord[];
   recentUsage: UsageLedgerRecord[];
+}
+
+export type CreditPackId = "credits_100" | "credits_500";
+
+export interface CreditPackRecord {
+  id: CreditPackId;
+  name: string;
+  credits: number;
+  priceCents: number;
+  description: string;
+}
+
+export interface CreditTransactionRecord {
+  id: string;
+  kind: "starter_grant" | "purchase" | "usage";
+  credits: number;
+  label: string;
+  refId: string | null;
+  createdAt: string;
+}
+
+export interface CreditWalletRecord {
+  organizationId: string;
+  organizationName: string;
+  starterCredits: number;
+  purchasedCredits: number;
+  usedCredits: number;
+  reservedCredits: number;
+  remainingCredits: number;
+  packs: CreditPackRecord[];
+  recentTransactions: CreditTransactionRecord[];
+}
+
+export interface CreditOrderRecord {
+  id: string;
+  organizationId: string;
+  packId: CreditPackId;
+  credits: number;
+  amountCents: number;
+  status: "pending" | "paid" | "cancelled";
+  provider: string;
+  createdAt: string;
 }
 
 export interface AdminUserRecord {

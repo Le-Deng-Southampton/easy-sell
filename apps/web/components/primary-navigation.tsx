@@ -1,13 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Package, PlayCircle, Sparkle } from "@phosphor-icons/react";
 
 const navigationItems = [
-  { href: "/dashboard", label: "开始创作", icon: Sparkle },
-  { href: "/products", label: "我的商品", icon: Package },
-  { href: "/scripts", label: "内容记录", icon: PlayCircle }
+  { href: "/dashboard", label: "开始创作", iconSrc: "/images/icons/create.png" },
+  { href: "/products", label: "我的商品", iconSrc: "/images/icons/products.png" },
+  { href: "/scripts", label: "内容记录", iconSrc: "/images/icons/content.png" }
 ];
 
 export function PrimaryNavigation({ compact = false }: { compact?: boolean }) {
@@ -17,7 +17,6 @@ export function PrimaryNavigation({ compact = false }: { compact?: boolean }) {
     <nav aria-label="主导航" className={compact ? "grid grid-cols-3 gap-1" : "space-y-2"}>
       {navigationItems.map((item) => {
         const active = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
-        const Icon = item.icon;
         return (
           <Link
             key={item.href}
@@ -35,7 +34,16 @@ export function PrimaryNavigation({ compact = false }: { compact?: boolean }) {
             }
             href={item.href}
           >
-            <Icon aria-hidden size={compact ? 20 : 21} weight={active ? "fill" : "regular"} />
+            <Image
+              alt=""
+              aria-hidden
+              className={`${compact ? "h-[22px] w-[22px] rounded-[7px]" : "h-6 w-6 rounded-lg"} shrink-0 transition ${
+                active ? "opacity-100 shadow-[0_0_18px_rgba(124,92,255,0.28)]" : "opacity-55 grayscale-[0.15] group-hover:opacity-90"
+              }`}
+              height={compact ? 22 : 24}
+              src={item.iconSrc}
+              width={compact ? 22 : 24}
+            />
             <span className={compact ? "truncate" : ""}>{item.label}</span>
           </Link>
         );

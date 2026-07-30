@@ -710,6 +710,10 @@ async function resolveActiveOrganizationId(): Promise<string> {
     return context.organization.id;
   }
 
+  if (process.env.NODE_ENV === "production" && process.env.DESKTOP_LOCAL_MODE !== "1") {
+    throw new ProductPermissionError("请先登录有效账号", 401);
+  }
+
   const existing = await prisma.organization.findFirst({
     where: { status: "active" },
     orderBy: { createdAt: "asc" }

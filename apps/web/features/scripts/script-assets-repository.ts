@@ -45,10 +45,15 @@ export async function getScriptProductionAssets(scriptId: string): Promise<Scrip
   };
 }
 
-export async function generateScriptProductionAssets(scriptId: string): Promise<ScriptAssetsResult> {
+export async function generateScriptProductionAssets(
+  scriptId: string,
+  options: { chargeQuota?: boolean } = {}
+): Promise<ScriptAssetsResult> {
   await requireGenerationPermission();
   const script = (await getVideoScript(scriptId)).script;
-  await consumeQuota("shot_plan_generation", { refId: script.id });
+  if (options.chargeQuota ?? true) {
+    await consumeQuota("shot_plan_generation", { refId: script.id });
+  }
   const product = (await getProduct(script.productId)).product;
   const prompt = await loadPrompt("shot-plan");
   const provider = createAiProvider();
